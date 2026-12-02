@@ -141,6 +141,7 @@
     #rounds { display: flex; flex-direction: column; gap: 0.5rem; margin: 0; padding: 0; list-style: none; }
     #rounds details { background: #fff; border: 1px solid #e4e4e7; border-radius: 0.75rem; }
     #rounds summary { display: flex; flex-direction: column; gap: 0.125rem; padding: 0.75rem 1rem; cursor: pointer; list-style: none; }
+    #rounds summary strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     #rounds summary::-webkit-details-marker { display: none; }
     #rounds summary strong { font-size: 0.9375rem; }
     #rounds summary strong::before { content: '▸ '; color: #52525b; }
@@ -151,10 +152,16 @@
     #rounds ul .who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     #rounds ul b { flex: none; color: #3730a3; }
     #rounds ul .none { flex: none; color: #52525b; }
+    #rounds ul li.group { justify-content: flex-start; }
+    #rounds ul li.group b { min-width: 2rem; }
+    a { color: #4f46e5; overflow-wrap: anywhere; }
+
+    /* Running vote (layout shared by every kind of vote) */
+    #vote { max-width: 55rem; padding: 1.5rem 1.5rem 0; }
+    #vote h2 { margin: 0 0 0.875rem; font-size: 1.25rem; font-weight: 600; }
+    #vote-header { margin: -0.375rem 0 0.875rem; font-size: 0.9375rem; color: #52525b; }
 
     /* Planning poker */
-    #poker { max-width: 55rem; padding: 1.5rem 1.5rem 0; }
-    #poker h2 { margin: 0 0 0.875rem; font-size: 1.25rem; font-weight: 600; }
     #cards { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0.75rem; }
     #cards button {
       height: 5.5rem;
@@ -229,6 +236,9 @@
       border-radius: 0.625rem;
     }
     #round-status { margin: 0; font-size: 0.875rem; color: #52525b; }
+    #kind-settings { display: flex; flex-direction: column; gap: 1.25rem; }
+    #kind-settings input:disabled { color: #52525b; background: #f4f4f5; }
+    #kind-settings .optional { font-weight: 400; color: #52525b; }
     #admin .actions { display: flex; flex-direction: column; gap: 0.75rem; }
     @media (max-width: 48rem) {
       .split { flex-direction: column; }
@@ -290,16 +300,14 @@
         <section id="seat" hidden>
           <span id="seat-label"></span>
         </section>
-        <section id="poker" hidden>
-          <h2 id="poker-title">Planning Poker</h2>
+        <section id="vote" hidden>
+          <h2 id="vote-title"></h2>
+          <p id="vote-header" hidden></p>
           <div id="voting">
-            <div id="cards"></div>
+            <div id="ballot"></div>
             <p id="pick-hint"></p>
           </div>
-          <div id="results">
-            <h3 id="votes-count"></h3>
-            <ul id="votes"></ul>
-          </div>
+          <div id="results"></div>
         </section>
         <section id="here" hidden>
           <h2 id="here-count"></h2>
@@ -313,10 +321,9 @@
       <aside id="admin" hidden>
         <h2>Admin</h2>
         <label>Kind of vote
-          <select id="vote-type">
-            <option>Planning Poker</option>
-          </select>
+          <select id="vote-type"></select>
         </label>
+        <div id="kind-settings"></div>
         <p id="round-status"></p>
         <div class="actions">
           <button id="start-round" type="button">Start new round of voting</button>
@@ -475,50 +482,162 @@
 
     const TAB = Math.random().toString(36).slice(2);
 
+    function el(tag, className, text) {
+      const node = document.createElement(tag);
+      if (className) node.className = className;
+      if (text !== undefined) node.textContent = text;
+      return node;
+    }
+
+    // A link for a user-typed URL. Only http(s) becomes clickable; anything else stays plain text.
+    function urlLink(url) {
+      if (!/^https?:\/\//i.test(url)) return el('span', '', url);
+      const a = el('a', '', url);
+      a.href = url;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      return a;
+    }
+
+    // Kinds of vote. Each entry in KINDS is one option in the admin's "Kind of vote"
+    // menu and owns everything that differs between kinds. The rest of the app only
+    // runs rounds, collects one value per person and saves them. To add a kind, add an
+    // entry with these parts:
+    //   settings      fields the admin fills in before starting a round:
+    //                 [{ key, label, optional, placeholder }]. The round carries them
+    //                 as `settings` ({ key: text }, blanks left out) and they are saved with it.
+    //   header(settings)          node shown under the vote title, or null
+    //   buildBallot(box, choose)  build the voting UI in `box`; call choose(value) when
+    //                             someone votes (choosing the same value again un-votes)
+    //   showPick(box, value)      mark this person's current value (null = none)
+    //   prompt                    hint before voting, e.g. 'Pick a card'
+    //   results(rows)             nodes shown once voting closes. rows: [{ name, value }],
+    //                             value null = no vote, '…' = vote still arriving
+    //   summary(round)            { title, line } for the collapsed past vote; title may be a node
+    //   details(round)            <li> nodes for the expanded past vote
+    // A saved round is { kind, settings, votes: [{ name, value }], created_at }.
+    function pokerRank(v) {
+      if (v === null) return Infinity; // no vote last
+      if (v === '?') return 1e6;
+      if (v === '…') return 1e7;
+      return Number(v);
+    }
+
+    const KINDS = {
+      'Planning Poker': {
+        settings: [{ key: 'ticket', label: 'Ticket URL', optional: true, placeholder: 'https://…' }],
+        header(settings) {
+          if (!settings.ticket) return null;
+          const p = el('span', '', 'Ticket: ');
+          p.append(urlLink(settings.ticket));
+          return p;
+        },
+        prompt: 'Pick a card',
+        buildBallot(box, choose) {
+          const cards = el('div');
+          cards.id = 'cards';
+          cards.append(...['?', '1', '2', '3', '5', '8', '13', '21', '34', '55', '100'].map((v) => {
+            const b = el('button', '', v);
+            b.type = 'button';
+            b.dataset.value = v;
+            b.addEventListener('click', () => choose(v));
+            return b;
+          }));
+          box.replaceChildren(cards);
+        },
+        showPick(box, value) {
+          box.querySelectorAll('button').forEach((b) => {
+            b.setAttribute('aria-pressed', String(b.dataset.value === value));
+          });
+        },
+        results(rows) {
+          rows = [...rows].sort((a, b) => pokerRank(a.value) - pokerRank(b.value) || a.name.localeCompare(b.name));
+          const count = el('h3', '', 'Votes · ' + rows.filter((r) => r.value !== null).length + ' of ' + rows.length);
+          count.id = 'votes-count';
+          const list = el('ul');
+          list.id = 'votes';
+          list.append(...rows.map((r) => {
+            const li = el('li');
+            li.append(el('span', 'who', r.name),
+              el('span', r.value === null ? 'none' : 'card', r.value === null ? 'No vote' : r.value));
+            return li;
+          }));
+          return [count, list];
+        },
+        summary(r) {
+          const voted = r.votes.filter((v) => v.value !== null);
+          const nums = voted.filter((v) => v.value !== '?').map((v) => Number(v.value));
+          const avg = nums.length ? String(Math.round(nums.reduce((a, b) => a + b, 0) / nums.length * 10) / 10) : '–';
+          const ticket = r.settings && r.settings.ticket;
+          return {
+            title: ticket ? urlLink(ticket) : 'Planning Poker',
+            line: 'Average ' + avg + ' · ' + voted.length + ' voted',
+          };
+        },
+        details(r) {
+          const groups = new Map(); // value -> names
+          r.votes.forEach((v) => {
+            if (v.value === null) return;
+            if (!groups.has(v.value)) groups.set(v.value, []);
+            groups.get(v.value).push(v.name);
+          });
+          if (!groups.size) return [el('li', 'none', 'No votes')];
+          return [...groups].sort((a, b) => pokerRank(a[0]) - pokerRank(b[0])).map(([value, names]) => {
+            const li = el('li', 'group');
+            li.append(el('b', '', value), el('span', '', names.sort((a, b) => a.localeCompare(b)).join(', ')));
+            return li;
+          });
+        },
+      },
+    };
+
+    const DEFAULT_KIND = 'Planning Poker';
+    const kindOf = (name) => KINDS[name] || KINDS[DEFAULT_KIND];
+
+    // Admin panel: one menu option per kind, and the chosen kind's settings fields.
+    $('vote-type').append(...Object.keys(KINDS).map((k) => el('option', '', k)));
+
+    function renderKindSettings() {
+      $('kind-settings').replaceChildren(...kindOf($('vote-type').value).settings.map((f) => {
+        const label = el('label', '', f.label);
+        if (f.optional) label.append(' ', el('span', 'optional', '(optional)'));
+        const input = el('input');
+        input.type = 'text';
+        input.dataset.key = f.key;
+        input.placeholder = f.placeholder || '';
+        label.append(input);
+        return label;
+      }));
+    }
+
+    function readKindSettings() {
+      const settings = {};
+      $('kind-settings').querySelectorAll('input').forEach((i) => {
+        if (i.value.trim()) settings[i.dataset.key] = i.value.trim();
+      });
+      return settings;
+    }
+
+    $('vote-type').addEventListener('change', renderKindSettings);
+    renderKindSettings();
+
     // Vote history. Each closed round is saved to the `rounds` table so anyone
     // joining the session later can see it. Newest first.
     let history = [];
 
-    function summarize(votes) {
-      const picked = votes.filter((v) => v.value !== null).map((v) => v.value);
-      const parts = [picked.length + ' of ' + votes.length + ' voted'];
-      const nums = picked.filter((v) => v !== '?').map(Number);
-      if (nums.length) {
-        const counts = new Map();
-        nums.forEach((n) => counts.set(n, (counts.get(n) || 0) + 1));
-        const top = Math.max(...counts.values());
-        const most = [...counts].filter(([, c]) => c === top).map(([n]) => n).sort((a, b) => a - b);
-        const lo = Math.min(...nums);
-        const hi = Math.max(...nums);
-        if (lo === hi) parts.push('everyone picked ' + lo);
-        else parts.push('range ' + lo + '–' + hi, 'most picked ' + most.join(' / '));
-      }
-      return parts.join(' · ');
-    }
-
     function renderHistory() {
       $('rounds').replaceChildren(...history.map((r) => {
-        const li = document.createElement('li');
-        const details = document.createElement('details');
-        const summary = document.createElement('summary');
-        const title = document.createElement('strong');
-        title.textContent = r.kind + ' · ' +
-          new Date(r.created_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-        const exec = document.createElement('span');
-        exec.textContent = summarize(r.votes);
-        summary.append(title, exec);
-        const list = document.createElement('ul');
-        list.append(...r.votes.map((v) => {
-          const row = document.createElement('li');
-          const who = document.createElement('span');
-          who.className = 'who';
-          who.textContent = v.name;
-          const val = document.createElement(v.value === null ? 'span' : 'b');
-          if (v.value === null) val.className = 'none';
-          val.textContent = v.value === null ? 'No vote' : v.value;
-          row.append(who, val);
-          return row;
-        }));
+        const kind = kindOf(r.kind);
+        const { title, line } = kind.summary(r);
+        const li = el('li');
+        const details = el('details');
+        const summary = el('summary');
+        const heading = el('strong');
+        heading.append(title);
+        const time = new Date(r.created_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+        summary.append(heading, el('span', '', line + ' · ' + time));
+        const list = el('ul');
+        list.append(...kind.details(r));
         details.append(summary, list);
         li.append(details);
         return li;
@@ -547,7 +666,7 @@
       const ch = channel;
       const votes = resultRows(round).map((r) => ({ name: r.name, value: r.value === '…' ? null : r.value }));
       const { error } = await client.from('rounds')
-        .insert({ session_id: session.id, kind: $('vote-type').value, votes });
+        .insert({ session_id: session.id, kind: round.kind || DEFAULT_KIND, settings: round.settings || {}, votes });
       if (error || ch !== channel) return;
       send('history', {});
       loadHistory();
@@ -572,18 +691,18 @@
         round ? 'Voting closed. Everyone sees the votes until you start a new round.' :
         'No round running.';
       $('vote-type').disabled = voting; // no switching mid-vote
+      $('kind-settings').querySelectorAll('input').forEach((i) => { i.disabled = voting; });
       $('start-round').hidden = voting;
       $('close-voting').hidden = !voting;
     }
 
-    // Planning poker. Presence only says who is here:
+    // Rounds. Presence only says who is here:
     // Supabase allows just a few presence updates per tab every 30 seconds.
     // Rounds and votes travel as broadcast messages, which have no such limit.
-    // While a round is open a tab only says *that* it voted; the card itself is
+    // While a round is open a tab only says *that* it voted; the value itself is
     // sent once the admin closes voting, so nobody can peek.
-    const CARDS = ['?', '1', '2', '3', '5', '8', '13', '21', '34', '55', '100'];
-    let round = null;       // { id, state: 'voting' | 'taken', tab, by } as sent by the admin
-    let pick = null;        // { round, value } this tab's current card
+    let round = null;       // { id, state: 'voting' | 'taken', tab, by, kind, settings } as sent by the admin
+    let pick = null;        // { round, value } this tab's current vote
     const votes = new Map(); // tab -> { name, round, value } (value null until voting closes)
     let metas = [];         // latest presence list
     let me = '';
@@ -609,13 +728,6 @@
       send('vote', msg);
     }
 
-    function rank(v) {
-      if (v === null) return Infinity; // no vote last
-      if (v === '?') return 1e6;
-      if (v === '…') return 1e7;
-      return Number(v);
-    }
-
     function presentNames() {
       return [...new Set(metas.map((m) => m.name).filter(Boolean))];
     }
@@ -632,13 +744,13 @@
       return byName;
     }
 
-    // Everyone here and what they voted ('…' = card not arrived yet, null = no vote).
+    // Everyone here and what they voted ('…' = value not arrived yet, null = no vote).
     function resultRows(live) {
       const byName = votesByName(live);
       return presentNames().map((n) => {
         const v = byName.get(n);
         return { name: n, value: v ? (v.value === null ? '…' : v.value) : null };
-      }).sort((a, b) => rank(a.value) - rank(b.value) || a.name.localeCompare(b.name));
+      });
     }
 
     function render() {
@@ -650,63 +762,51 @@
       const live = round && here.has(round.tab) ? round : null;
       renderHere(names, me, live && live.state === 'voting' ? new Set(votesByName(live).keys()) : null);
       renderSeat(admin, adminMeta);
-      renderPoker(live, admin, adminMeta);
+      renderVote(live, admin, adminMeta);
     }
 
-    function renderPoker(live, admin, adminMeta) {
-      $('poker').hidden = !live;
+    let ballotKind = null; // kind whose ballot is built in #ballot
+
+    function renderVote(live, admin, adminMeta) {
+      $('vote').hidden = !live;
       if (!live) return;
+      const name = KINDS[live.kind] ? live.kind : DEFAULT_KIND;
+      const kind = KINDS[name];
       const open = live.state === 'voting';
-      $('poker-title').textContent = open ? 'Planning Poker' : 'Planning Poker · voting closed';
+      $('vote-title').textContent = open ? name : name + ' · voting closed';
+      const header = kind.header(live.settings || {});
+      $('vote-header').replaceChildren(...(header ? [header] : []));
+      $('vote-header').hidden = !header;
       $('voting').hidden = !open;
       $('results').hidden = open;
       if (open) {
+        if (ballotKind !== name) {
+          kind.buildBallot($('ballot'), choose);
+          ballotKind = name;
+        }
         const mine = pick && pick.round === live.id ? pick.value : null;
-        document.querySelectorAll('#cards button').forEach((b) => {
-          b.setAttribute('aria-pressed', String(b.dataset.value === mine));
-        });
+        kind.showPick($('ballot'), mine);
         const closer = admin ? 'you close' : (adminMeta ? adminMeta.name : session.admin_name) + ' closes';
         $('pick-hint').textContent = mine === null
-          ? 'Pick a card. Nobody sees it until ' + closer + ' voting.'
+          ? kind.prompt + '. Nobody sees it until ' + closer + ' voting.'
           : 'Your vote: ' + mine + '. You can change it until ' + closer + ' voting.';
         return;
       }
       const rows = resultRows(live).map((r) => (r.name === me ? { ...r, name: r.name + ' (you)' } : r));
-      $('votes-count').textContent =
-        'Votes · ' + rows.filter((r) => r.value !== null).length + ' of ' + rows.length;
-      $('votes').replaceChildren(...rows.map((r) => {
-        const li = document.createElement('li');
-        const who = document.createElement('span');
-        who.className = 'who';
-        who.textContent = r.name;
-        const val = document.createElement('span');
-        val.className = r.value === null ? 'none' : 'card';
-        val.textContent = r.value === null ? 'No vote' : r.value;
-        li.append(who, val);
-        return li;
-      }));
+      $('results').replaceChildren(...kind.results(rows));
     }
 
-    $('cards').append(...CARDS.map((v) => {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.dataset.value = v;
-      b.textContent = v;
-      b.setAttribute('aria-pressed', 'false');
-      return b;
-    }));
-
-    $('cards').addEventListener('click', (e) => {
-      const b = e.target.closest('button');
-      if (!b || !round || round.state !== 'voting') return;
-      const same = pick && pick.round === round.id && pick.value === b.dataset.value;
-      pick = same ? null : { round: round.id, value: b.dataset.value };
+    // Called by a kind's ballot. Choosing the same value again takes the vote back.
+    function choose(value) {
+      if (!round || round.state !== 'voting') return;
+      const same = pick && pick.round === round.id && pick.value === value;
+      pick = same ? null : { round: round.id, value };
       sendVote();
       render();
-    });
+    }
 
     function hideRoomSections() {
-      ['here', 'seat', 'poker', 'admin'].forEach((id) => { $(id).hidden = true; });
+      ['here', 'seat', 'vote', 'admin'].forEach((id) => { $(id).hidden = true; });
     }
 
     // Each session has its own channel, so presence, rounds and votes stay inside it.
@@ -754,7 +854,8 @@
 
     $('start-round').addEventListener('click', () => {
       saveRound(); // if the last round wasn't saved yet
-      round = { id: Date.now(), state: 'voting', tab: TAB, by: DEVICE };
+      const kind = $('vote-type').value;
+      round = { id: Date.now(), state: 'voting', tab: TAB, by: DEVICE, kind, settings: readKindSettings() };
       sendRound();
       render();
     });
