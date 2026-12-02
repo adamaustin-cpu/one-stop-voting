@@ -137,6 +137,7 @@
 
     /* Vote history */
     #history { padding: 0 1.5rem 1.5rem; }
+    #room.viewing #history { padding-top: 1.5rem; }
     #history h2 { margin: 0 0 0.75rem; font-size: 0.875rem; font-weight: 600; color: #52525b; }
     #rounds { display: flex; flex-direction: column; gap: 0.5rem; margin: 0; padding: 0; list-style: none; }
     #rounds details { background: #fff; border: 1px solid #e4e4e7; border-radius: 0.75rem; }
@@ -283,7 +284,7 @@
     <header class="bar">
       <strong id="room-title"></strong>
       <div>
-        <span>You: <b id="me"></b></span>
+        <span id="you">You: <b id="me"></b></span>
         <button id="leave" class="ghost" type="button">Leave</button>
         <div class="settings" hidden>
           <button id="settings" class="ghost" type="button" aria-label="Session settings" aria-haspopup="true" aria-expanded="false">
@@ -316,6 +317,7 @@
         <section id="history" hidden>
           <h2>Past votes</h2>
           <ul id="rounds"></ul>
+          <p id="rounds-empty" class="hint" hidden></p>
         </section>
       </div>
       <aside id="admin" hidden>
@@ -371,13 +373,12 @@
       admin.textContent = 'Admin: ' + (s.admin_id === DEVICE ? 'You' : s.admin_name);
       info.append(title, admin);
       li.append(info);
-      if (joinable) {
-        const join = document.createElement('button');
-        join.type = 'button';
-        join.dataset.id = s.id;
-        join.textContent = 'Join';
-        li.append(join);
-      }
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.dataset.id = s.id;
+      b.textContent = joinable ? 'Join' : 'View';
+      if (!joinable) b.className = 'ghost';
+      li.append(b);
       return li;
     }
 
@@ -447,6 +448,13 @@
       const name = requireName();
       const s = sessions.find((x) => x.id === b.dataset.id);
       if (name && s && !s.closed_at) enterSession(s, name);
+    });
+
+    // Closed sessions open read-only: just their past votes, no name needed.
+    $('closed').addEventListener('click', (e) => {
+      const b = e.target.closest('button');
+      const s = b && sessions.find((x) => x.id === b.dataset.id);
+      if (s) viewSession(s);
     });
 
     const CHECK = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L19 7"/></svg>';
@@ -624,6 +632,7 @@
     // Vote history. Each closed round is saved to the `rounds` table so anyone
     // joining the session later can see it. Newest first.
     let history = [];
+    let viewing = false; // looking at a closed session, read-only
 
     function renderHistory() {
       $('rounds').replaceChildren(...history.map((r) => {
@@ -642,14 +651,23 @@
         li.append(details);
         return li;
       }));
-      $('history').hidden = history.length === 0;
+      $('rounds-empty').hidden = !viewing || history.length > 0;
+      $('rounds-empty').textContent = 'No votes were taken in this session.';
+      $('history').hidden = history.length === 0 && !viewing;
     }
 
     async function loadHistory() {
       const id = session.id;
       const { data, error } = await client.from('rounds').select('*')
         .eq('session_id', id).order('created_at', { ascending: false });
-      if (error || !session || session.id !== id) return;
+      if (!session || session.id !== id) return;
+      if (error) {
+        if (!viewing) return;
+        $('rounds-empty').textContent = "Couldn't load votes. Refresh to try again.";
+        $('rounds-empty').hidden = false;
+        $('history').hidden = false;
+        return;
+      }
       history = data;
       renderHistory();
     }
@@ -868,22 +886,35 @@
       saveTimer = setTimeout(saveRound, 3000);
     });
 
-    function enterSession(s, name) {
+    function showRoom(s, view) {
       session = s;
-      me = name;
+      viewing = view;
+      $('room').classList.toggle('viewing', view);
       $('room-title').textContent = s.title;
-      $('me').textContent = name;
-      document.querySelector('.settings').hidden = !isAdmin();
+      $('you').hidden = view;
+      $('leave').textContent = view ? 'Back' : 'Leave';
+      document.querySelector('.settings').hidden = view || !isAdmin();
       showMenu(false);
       hideRoomSections();
       $('lobby').hidden = true;
       $('room').hidden = false;
       history = [];
-      renderHistory();
+      $('history').hidden = true;
+    }
+
+    function enterSession(s, name) {
+      me = name;
+      $('me').textContent = name;
+      showRoom(s, false);
       if (client) {
         joinSession();
         loadHistory();
       }
+    }
+
+    function viewSession(s) {
+      showRoom(s, true);
+      if (client) loadHistory();
     }
 
     function showMenu(open) {
@@ -920,6 +951,7 @@
       channel = null;
       if (ch) client.removeChannel(ch);
       session = null;
+      viewing = false;
       round = null;
       pick = null;
       votes.clear();
