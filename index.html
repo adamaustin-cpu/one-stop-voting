@@ -105,6 +105,42 @@
       border-radius: 50%;
     }
     #people .who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #people .check { flex: none; display: flex; color: #15803d; }
+
+    /* Planning poker */
+    #poker { max-width: 55rem; padding: 1.5rem 1.5rem 0; }
+    #poker h2 { margin: 0 0 0.875rem; font-size: 1.25rem; font-weight: 600; }
+    #cards { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0.75rem; }
+    #cards button {
+      height: 5.5rem;
+      font-size: 1.625rem;
+      color: #18181b;
+      background: #fff;
+      border: 2px solid #e4e4e7;
+      border-radius: 0.875rem;
+    }
+    #cards button:hover { background: #fff; border-color: #a5b4fc; }
+    #cards button[aria-pressed="true"] { color: #fff; background: #4f46e5; border-color: #4f46e5; }
+    #pick-hint { margin: 0.875rem 0 0; font-size: 0.9375rem; color: #52525b; }
+    #votes-count { margin: 0 0 0.75rem; font-size: 0.875rem; font-weight: 600; color: #52525b; }
+    #votes { margin: 0; padding: 0; list-style: none; background: #fff; border: 1px solid #e4e4e7; border-radius: 1rem; }
+    #votes li { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 3.75rem; padding: 0.5rem 1.25rem; box-sizing: border-box; }
+    #votes li + li { border-top: 1px solid #f4f4f5; }
+    #votes .who { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #votes .card {
+      flex: none;
+      display: grid;
+      place-items: center;
+      min-width: 2.75rem;
+      height: 2.75rem;
+      padding: 0 0.5rem;
+      font-size: 1.25rem;
+      font-weight: 700;
+      color: #3730a3;
+      background: #eef2ff;
+      border-radius: 0.625rem;
+    }
+    #votes .none { flex: none; font-size: 0.875rem; color: #52525b; }
 
     /* Admin seat + split screen */
     #room { min-height: 100vh; display: flex; flex-direction: column; }
@@ -136,6 +172,7 @@
       border-left: 1px solid #e4e4e7;
     }
     #admin h2 { margin: 0; font-size: 1rem; }
+    #admin select:disabled { color: #52525b; background: #f4f4f5; cursor: not-allowed; }
     #admin select {
       display: block;
       width: 100%;
@@ -150,11 +187,11 @@
     }
     #round-status { margin: 0; font-size: 0.875rem; color: #52525b; }
     #admin .actions { display: flex; flex-direction: column; gap: 0.75rem; }
-    #admin .secondary { color: #3730a3; background: #e0e7ff; }
-    #admin .secondary:hover { background: #c7d2fe; }
     @media (max-width: 48rem) {
       .split { flex-direction: column; }
       #admin { width: auto; border-left: 0; border-top: 1px solid #e4e4e7; }
+      #cards { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.625rem; }
+      #cards button { height: 4rem; font-size: 1.375rem; }
     }
   </style>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -185,6 +222,17 @@
           <span id="seat-label"></span>
           <button id="take-seat" type="button">Take the seat</button>
         </section>
+        <section id="poker" hidden>
+          <h2 id="poker-title">Planning Poker</h2>
+          <div id="voting">
+            <div id="cards"></div>
+            <p id="pick-hint"></p>
+          </div>
+          <div id="results">
+            <h3 id="votes-count"></h3>
+            <ul id="votes"></ul>
+          </div>
+        </section>
         <section id="here" hidden>
           <h2 id="here-count"></h2>
           <ul id="people"></ul>
@@ -200,7 +248,7 @@
         <p id="round-status"></p>
         <div class="actions">
           <button id="start-round" type="button">Start new round of voting</button>
-          <button id="take-votes" type="button" class="secondary">Take votes</button>
+          <button id="close-voting" type="button">Close voting</button>
         </div>
       </aside>
     </div>
@@ -222,10 +270,14 @@
     const SUPABASE_KEY = 'sb_publishable_PDQf1k2pm7NXnlbVS7cJcw_lceMM57s';
     let channel = null;
 
-    function renderHere(names, me) {
+    const CHECK = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L19 7"/></svg>';
+
+    // voters: names who have voted in the open round, or null when no round is open.
+    function renderHere(names, me, voters) {
       const others = names.filter((n) => n !== me).sort((a, b) => a.localeCompare(b));
       const list = [me, ...others];
-      document.getElementById('here-count').textContent = 'Here now · ' + list.length;
+      document.getElementById('here-count').textContent = 'Here now · ' + list.length +
+        (voters ? ' · ' + list.filter((n) => voters.has(n)).length + ' voted' : '');
       const ul = document.getElementById('people');
       ul.replaceChildren(...list.map((n) => {
         const li = document.createElement('li');
@@ -237,6 +289,14 @@
         who.className = 'who';
         who.textContent = n;
         li.append(badge, who);
+        if (voters && voters.has(n)) {
+          const check = document.createElement('span');
+          check.className = 'check';
+          check.setAttribute('role', 'img');
+          check.setAttribute('aria-label', 'voted');
+          check.innerHTML = CHECK; // fixed markup, no user input
+          li.append(check);
+        }
         return li;
       }));
       document.getElementById('here').hidden = false;
@@ -278,12 +338,85 @@
     function renderAdmin(isMe) {
       document.getElementById('admin').hidden = !isMe;
       if (!isMe) return;
-      const round = myMeta.round;
+      const voting = myMeta.round === 'voting';
       document.getElementById('round-status').textContent =
-        round === 'voting' ? 'Voting in progress.' :
-        round === 'taken' ? 'Votes taken.' : 'No round running.';
-      document.getElementById('take-votes').hidden = round !== 'voting';
+        voting ? 'Round running. Votes stay hidden until you close voting.' :
+        myMeta.round === 'taken' ? 'Voting closed. Everyone sees the votes until you start a new round.' :
+        'No round running.';
+      document.getElementById('vote-type').disabled = voting; // no switching mid-vote
+      document.getElementById('start-round').hidden = voting;
+      document.getElementById('close-voting').hidden = !voting;
     }
+
+    // Planning poker. While a round is open each tab only shares *that* it voted.
+    // The card itself is shared once the admin closes voting, so nobody can peek.
+    const CARDS = ['?', '1', '2', '3', '5', '8', '13', '21', '34', '55', '100'];
+    let pick = null; // { round, value } this tab's current card
+    let view = null; // last state rendered, to redraw right after a pick
+
+    function rank(v) {
+      if (v === null) return Infinity; // no vote last
+      if (v === '?') return 1e6;
+      if (v === '…') return 1e7;
+      return Number(v);
+    }
+
+    function renderPoker(round, names, byName, me) {
+      document.getElementById('poker').hidden = !round;
+      if (!round) return;
+      const open = round.round === 'voting';
+      document.getElementById('poker-title').textContent = open ? 'Planning Poker' : 'Planning Poker · voting closed';
+      document.getElementById('voting').hidden = !open;
+      document.getElementById('results').hidden = open;
+      if (open) {
+        const mine = pick && pick.round === round.roundId ? pick.value : null;
+        document.querySelectorAll('#cards button').forEach((b) => {
+          b.setAttribute('aria-pressed', String(b.dataset.value === mine));
+        });
+        const closer = round.tab === TAB ? 'you close' : round.name + ' closes';
+        document.getElementById('pick-hint').textContent = mine === null
+          ? 'Pick a card. Nobody sees it until ' + closer + ' voting.'
+          : 'Your vote: ' + mine + '. You can change it until ' + closer + ' voting.';
+        return;
+      }
+      const rows = names.map((n) => {
+        const m = byName.get(n);
+        const card = m && m.card && m.card.round === round.roundId ? m.card.value : '…';
+        return { name: n === me ? n + ' (you)' : n, value: m ? card : null };
+      }).sort((a, b) => rank(a.value) - rank(b.value) || a.name.localeCompare(b.name));
+      document.getElementById('votes-count').textContent =
+        'Votes · ' + rows.filter((r) => r.value !== null).length + ' of ' + rows.length;
+      document.getElementById('votes').replaceChildren(...rows.map((r) => {
+        const li = document.createElement('li');
+        const who = document.createElement('span');
+        who.className = 'who';
+        who.textContent = r.name;
+        const val = document.createElement('span');
+        val.className = r.value === null ? 'none' : 'card';
+        val.textContent = r.value === null ? 'No vote' : r.value;
+        li.append(who, val);
+        return li;
+      }));
+    }
+
+    document.getElementById('cards').append(...CARDS.map((v) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.dataset.value = v;
+      b.textContent = v;
+      b.setAttribute('aria-pressed', 'false');
+      return b;
+    }));
+
+    document.getElementById('cards').addEventListener('click', (e) => {
+      const b = e.target.closest('button');
+      const round = view && view[0];
+      if (!b || !round || round.round !== 'voting') return;
+      const same = pick && pick.round === round.roundId && pick.value === b.dataset.value;
+      pick = same ? null : { round: round.roundId, value: b.dataset.value };
+      publish({ voted: pick ? pick.round : null });
+      renderPoker(...view);
+    });
 
     function joinPresence(me) {
       if (channel || !window.supabase) return;
@@ -295,20 +428,36 @@
           const names = new Set();
           const metas = Object.values(channel.presenceState()).flat();
           metas.forEach((m) => { if (m.name) names.add(m.name); });
-          renderHere([...names], me);
           const admin = findAdmin(metas);
           // Lost a simultaneous claim: quietly give the seat back.
           if (myMeta.admin && admin && admin.tab !== TAB) {
-            publish({ admin: false, since: null, type: null, round: null });
+            publish({ admin: false, since: null, type: null, round: null, roundId: null });
             return;
           }
+          const round = admin && admin.round ? admin : null;
+          // Voting just closed: share the card this tab picked.
+          if (round && round.round === 'taken' && pick && pick.round === round.roundId &&
+              !(myMeta.card && myMeta.card.round === round.roundId)) {
+            publish({ card: pick });
+          }
+          // One vote per name, even with the app open in two tabs.
+          const byName = new Map();
+          metas.forEach((m) => {
+            if (!round || !m.name || m.voted !== round.roundId) return;
+            const seen = byName.get(m.name);
+            if (!seen || (!seen.card && m.card)) byName.set(m.name, m);
+          });
+          renderHere([...names], me, round && round.round === 'voting' ? new Set(byName.keys()) : null);
           renderSeat(admin);
+          view = [round, [...names], byName, me];
+          renderPoker(...view);
         })
         .subscribe((status) => {
           if (status === 'SUBSCRIBED') channel.track(myMeta);
           else { // don't show anything that might be wrong
             document.getElementById('here').hidden = true;
             document.getElementById('seat').hidden = true;
+            document.getElementById('poker').hidden = true;
             document.getElementById('admin').hidden = true;
           }
         });
@@ -324,14 +473,15 @@
     });
 
     document.getElementById('vote-type').addEventListener('change', (e) => {
+      if (myMeta.round === 'voting') return; // locked mid-vote
       publish({ type: e.target.value });
     });
 
     document.getElementById('start-round').addEventListener('click', () => {
-      publish({ round: 'voting' });
+      publish({ round: 'voting', roundId: Date.now() });
     });
 
-    document.getElementById('take-votes').addEventListener('click', () => {
+    document.getElementById('close-voting').addEventListener('click', () => {
       publish({ round: 'taken' });
     });
 
