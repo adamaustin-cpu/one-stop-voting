@@ -117,6 +117,23 @@
     #people .who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     #people .check { flex: none; display: flex; color: #15803d; }
 
+    /* Vote history */
+    #history { padding: 0 1.5rem 1.5rem; }
+    #history h2 { margin: 0 0 0.75rem; font-size: 0.875rem; font-weight: 600; color: #52525b; }
+    #rounds { display: flex; flex-direction: column; gap: 0.5rem; margin: 0; padding: 0; list-style: none; }
+    #rounds details { background: #fff; border: 1px solid #e4e4e7; border-radius: 0.75rem; }
+    #rounds summary { display: flex; flex-direction: column; gap: 0.125rem; padding: 0.75rem 1rem; cursor: pointer; list-style: none; }
+    #rounds summary::-webkit-details-marker { display: none; }
+    #rounds summary strong { font-size: 0.9375rem; }
+    #rounds summary strong::before { content: '▸ '; color: #52525b; }
+    #rounds details[open] summary strong::before { content: '▾ '; }
+    #rounds summary span { font-size: 0.8125rem; color: #52525b; }
+    #rounds ul { margin: 0; padding: 0 1rem 0.5rem; list-style: none; }
+    #rounds ul li { display: flex; justify-content: space-between; gap: 1rem; padding: 0.5rem 0; font-size: 0.875rem; border-top: 1px solid #f4f4f5; }
+    #rounds ul .who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #rounds ul b { flex: none; color: #3730a3; }
+    #rounds ul .none { flex: none; color: #52525b; }
+
     /* Planning poker */
     #poker { max-width: 55rem; padding: 1.5rem 1.5rem 0; }
     #poker h2 { margin: 0 0 0.875rem; font-size: 1.25rem; font-weight: 600; }
@@ -257,6 +274,10 @@
         <section id="here" hidden>
           <h2 id="here-count"></h2>
           <ul id="people"></ul>
+        </section>
+        <section id="history" hidden>
+          <h2>Past votes</h2>
+          <ul id="rounds"></ul>
         </section>
       </div>
       <aside id="admin" hidden>
@@ -415,6 +436,84 @@
 
     const TAB = Math.random().toString(36).slice(2);
 
+    // Vote history. Each closed round is saved to the `rounds` table so anyone
+    // joining the session later can see it. Newest first.
+    let history = [];
+
+    function summarize(votes) {
+      const picked = votes.filter((v) => v.value !== null).map((v) => v.value);
+      const parts = [picked.length + ' of ' + votes.length + ' voted'];
+      const nums = picked.filter((v) => v !== '?').map(Number);
+      if (nums.length) {
+        const counts = new Map();
+        nums.forEach((n) => counts.set(n, (counts.get(n) || 0) + 1));
+        const top = Math.max(...counts.values());
+        const most = [...counts].filter(([, c]) => c === top).map(([n]) => n).sort((a, b) => a - b);
+        const lo = Math.min(...nums);
+        const hi = Math.max(...nums);
+        if (lo === hi) parts.push('everyone picked ' + lo);
+        else parts.push('range ' + lo + '–' + hi, 'most picked ' + most.join(' / '));
+      }
+      return parts.join(' · ');
+    }
+
+    function renderHistory() {
+      $('rounds').replaceChildren(...history.map((r) => {
+        const li = document.createElement('li');
+        const details = document.createElement('details');
+        const summary = document.createElement('summary');
+        const title = document.createElement('strong');
+        title.textContent = r.kind + ' · ' +
+          new Date(r.created_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+        const exec = document.createElement('span');
+        exec.textContent = summarize(r.votes);
+        summary.append(title, exec);
+        const list = document.createElement('ul');
+        list.append(...r.votes.map((v) => {
+          const row = document.createElement('li');
+          const who = document.createElement('span');
+          who.className = 'who';
+          who.textContent = v.name;
+          const val = document.createElement(v.value === null ? 'span' : 'b');
+          if (v.value === null) val.className = 'none';
+          val.textContent = v.value === null ? 'No vote' : v.value;
+          row.append(who, val);
+          return row;
+        }));
+        details.append(summary, list);
+        li.append(details);
+        return li;
+      }));
+      $('history').hidden = history.length === 0;
+    }
+
+    async function loadHistory() {
+      const id = session.id;
+      const { data, error } = await client.from('rounds').select('*')
+        .eq('session_id', id).order('created_at', { ascending: false });
+      if (error || !session || session.id !== id) return;
+      history = data;
+      renderHistory();
+    }
+
+    // The admin saves a round shortly after closing voting, once everyone's cards have arrived.
+    let saveTimer = null;
+    let saved = null; // round id already saved
+
+    async function saveRound() {
+      clearTimeout(saveTimer);
+      saveTimer = null;
+      if (!round || round.state !== 'taken' || saved === round.id || !isAdmin()) return;
+      saved = round.id;
+      const ch = channel;
+      const votes = resultRows(round).map((r) => ({ name: r.name, value: r.value === '…' ? null : r.value }));
+      const { error } = await client.from('rounds')
+        .insert({ session_id: session.id, kind: $('vote-type').value, votes });
+      if (error || ch !== channel) return;
+      send('history', {});
+      loadHistory();
+    }
+
     // The admin is whoever created the session, on the device they created it from.
     // When they aren't here, nobody runs votes in this session.
     function renderSeat(isAdmin, adminMeta) {
@@ -478,26 +577,44 @@
       return Number(v);
     }
 
-    function render() {
-      const names = [...new Set(metas.map((m) => m.name).filter(Boolean))];
-      const admin = isAdmin();
-      const adminMeta = metas.find((m) => m.id === session.admin_id) || null;
-      // A round only exists while the admin tab that started it is still here.
+    function presentNames() {
+      return [...new Set(metas.map((m) => m.name).filter(Boolean))];
+    }
+
+    // One vote per name, even with the app open in two tabs.
+    function votesByName(live) {
       const here = new Set(metas.map((m) => m.tab));
-      const live = round && here.has(round.tab) ? round : null;
-      // One vote per name, even with the app open in two tabs.
       const byName = new Map();
       votes.forEach((v, tab) => {
         if (!live || v.round !== live.id || !v.voted || !here.has(tab)) return;
         const seen = byName.get(v.name);
         if (!seen || (seen.value === null && v.value !== null)) byName.set(v.name, v);
       });
-      renderHere(names, me, live && live.state === 'voting' ? new Set(byName.keys()) : null);
-      renderSeat(admin, adminMeta);
-      renderPoker(live, admin, adminMeta, names, byName);
+      return byName;
     }
 
-    function renderPoker(live, admin, adminMeta, names, byName) {
+    // Everyone here and what they voted ('…' = card not arrived yet, null = no vote).
+    function resultRows(live) {
+      const byName = votesByName(live);
+      return presentNames().map((n) => {
+        const v = byName.get(n);
+        return { name: n, value: v ? (v.value === null ? '…' : v.value) : null };
+      }).sort((a, b) => rank(a.value) - rank(b.value) || a.name.localeCompare(b.name));
+    }
+
+    function render() {
+      const names = presentNames();
+      const admin = isAdmin();
+      const adminMeta = metas.find((m) => m.id === session.admin_id) || null;
+      // A round only exists while the admin tab that started it is still here.
+      const here = new Set(metas.map((m) => m.tab));
+      const live = round && here.has(round.tab) ? round : null;
+      renderHere(names, me, live && live.state === 'voting' ? new Set(votesByName(live).keys()) : null);
+      renderSeat(admin, adminMeta);
+      renderPoker(live, admin, adminMeta);
+    }
+
+    function renderPoker(live, admin, adminMeta) {
       $('poker').hidden = !live;
       if (!live) return;
       const open = live.state === 'voting';
@@ -515,10 +632,7 @@
           : 'Your vote: ' + mine + '. You can change it until ' + closer + ' voting.';
         return;
       }
-      const rows = names.map((n) => {
-        const v = byName.get(n);
-        return { name: n === me ? n + ' (you)' : n, value: v ? (v.value === null ? '…' : v.value) : null };
-      }).sort((a, b) => rank(a.value) - rank(b.value) || a.name.localeCompare(b.name));
+      const rows = resultRows(live).map((r) => (r.name === me ? { ...r, name: r.name + ' (you)' } : r));
       $('votes-count').textContent =
         'Votes · ' + rows.filter((r) => r.value !== null).length + ' of ' + rows.length;
       $('votes').replaceChildren(...rows.map((r) => {
@@ -584,6 +698,9 @@
           votes.set(payload.tab, payload);
           render();
         })
+        .on('broadcast', { event: 'history' }, () => {
+          if (ch === channel) loadHistory();
+        })
         .subscribe((status) => {
           if (ch !== channel) return;
           if (status === 'SUBSCRIBED') ch.track({ name: me, tab: TAB, id: DEVICE });
@@ -592,6 +709,7 @@
     }
 
     $('start-round').addEventListener('click', () => {
+      saveRound(); // if the last round wasn't saved yet
       round = { id: Date.now(), state: 'voting', tab: TAB, by: DEVICE };
       sendRound();
       render();
@@ -602,6 +720,7 @@
       sendRound();
       if (votes.has(TAB) && votes.get(TAB).round === round.id) sendVote();
       render();
+      saveTimer = setTimeout(saveRound, 3000);
     });
 
     function enterSession(s, name) {
@@ -612,10 +731,16 @@
       hideRoomSections();
       $('lobby').hidden = true;
       $('room').hidden = false;
-      if (client) joinSession();
+      history = [];
+      renderHistory();
+      if (client) {
+        joinSession();
+        loadHistory();
+      }
     }
 
-    $('leave').addEventListener('click', () => {
+    $('leave').addEventListener('click', async () => {
+      await saveRound(); // if the last round wasn't saved yet
       const ch = channel;
       channel = null;
       if (ch) client.removeChannel(ch);
