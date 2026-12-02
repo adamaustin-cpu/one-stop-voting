@@ -76,7 +76,37 @@
     .bar strong { font-size: 1.125rem; }
     .bar span { font-size: 0.875rem; color: #52525b; }
     .bar b { color: #18181b; }
+
+    /* Here now */
+    #here { padding: 1.5rem; }
+    #here h2 { margin: 0 0 0.75rem; font-size: 0.875rem; font-weight: 600; color: #52525b; }
+    #people { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0; padding: 0; list-style: none; }
+    #people li {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      max-width: 100%;
+      padding: 0.25rem 0.75rem 0.25rem 0.25rem;
+      font-size: 0.875rem;
+      background: #fff;
+      border: 1px solid #e4e4e7;
+      border-radius: 999px;
+    }
+    #people .badge {
+      flex: none;
+      display: grid;
+      place-items: center;
+      width: 1.75rem;
+      height: 1.75rem;
+      font-size: 0.75rem;
+      font-weight: 600;
+      color: #3730a3;
+      background: #e0e7ff;
+      border-radius: 50%;
+    }
+    #people .who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   </style>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
 <body>
   <main id="join" hidden>
@@ -98,6 +128,10 @@
       <strong>One Stop Voting</strong>
       <span>You: <b id="me"></b></span>
     </header>
+    <section id="here" hidden>
+      <h2 id="here-count"></h2>
+      <ul id="people"></ul>
+    </section>
   </div>
 
   <script>
@@ -111,12 +145,56 @@
       try { localStorage.setItem(KEY, name); } catch (e) { /* stays in memory for this visit */ }
     }
 
+    // Public project URL and publishable key: safe to ship in client code.
+    const SUPABASE_URL = 'https://xlfkztrjmmaljutauarz.supabase.co';
+    const SUPABASE_KEY = 'sb_publishable_PDQf1k2pm7NXnlbVS7cJcw_lceMM57s';
+    let channel = null;
+
+    function renderHere(names, me) {
+      const others = names.filter((n) => n !== me).sort((a, b) => a.localeCompare(b));
+      const list = [me, ...others];
+      document.getElementById('here-count').textContent = 'Here now · ' + list.length;
+      const ul = document.getElementById('people');
+      ul.replaceChildren(...list.map((n) => {
+        const li = document.createElement('li');
+        const badge = document.createElement('span');
+        badge.className = 'badge';
+        badge.setAttribute('aria-hidden', 'true');
+        badge.textContent = n.charAt(0).toUpperCase();
+        const who = document.createElement('span');
+        who.className = 'who';
+        who.textContent = n;
+        li.append(badge, who);
+        return li;
+      }));
+      document.getElementById('here').hidden = false;
+    }
+
+    function joinPresence(me) {
+      if (channel || !window.supabase) return;
+      const client = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+      channel = client.channel('room');
+      channel
+        .on('presence', { event: 'sync' }, () => {
+          const names = new Set();
+          Object.values(channel.presenceState()).forEach((metas) => {
+            metas.forEach((m) => { if (m.name) names.add(m.name); });
+          });
+          renderHere([...names], me);
+        })
+        .subscribe((status) => {
+          if (status === 'SUBSCRIBED') channel.track({ name: me });
+          else document.getElementById('here').hidden = true; // don't show a list that might be wrong
+        });
+    }
+
     function show(name) {
       const joined = Boolean(name);
       document.getElementById('join').hidden = joined;
       document.getElementById('room').hidden = !joined;
       document.getElementById('me').textContent = name;
-      if (!joined) document.getElementById('name').focus();
+      if (joined) joinPresence(name);
+      else document.getElementById('name').focus();
     }
 
     document.getElementById('join-form').addEventListener('submit', (e) => {
