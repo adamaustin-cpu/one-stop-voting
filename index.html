@@ -63,13 +63,14 @@
     .hint { margin: 0; font-size: 0.8125rem; color: #52525b; }
     .ghost { color: #18181b; background: #fff; border: 1px solid #d4d4d8; }
     .ghost:hover { background: #f4f4f5; }
-    #sessions { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
-    #sessions li { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.75rem 0; }
-    #sessions li + li { border-top: 1px solid #f4f4f5; }
-    #sessions .info { display: flex; flex-direction: column; min-width: 0; }
-    #sessions strong, #sessions .info span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    #sessions .info span { font-size: 0.8125rem; color: #52525b; }
-    #sessions button { flex: none; height: 2.25rem; padding: 0 1rem; font-size: 0.875rem; }
+    .sessions { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+    .sessions li { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.75rem 0; }
+    .sessions li + li { border-top: 1px solid #f4f4f5; }
+    .sessions .info { display: flex; flex-direction: column; min-width: 0; }
+    .sessions strong, .sessions .info span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .sessions .info span { font-size: 0.8125rem; color: #52525b; }
+    .sessions button { flex: none; height: 2.25rem; padding: 0 1rem; font-size: 0.875rem; }
+    #closed .info { color: #52525b; }
 
     /* Room */
     .bar {
@@ -86,6 +87,23 @@
     .bar button { height: 2.25rem; padding: 0 1rem; font-size: 0.875rem; }
     .bar span { font-size: 0.875rem; color: #52525b; }
     .bar b { color: #18181b; }
+
+    /* Admin settings menu */
+    .settings { position: relative; }
+    .bar #settings { display: grid; place-items: center; width: 2.25rem; padding: 0; color: #52525b; }
+    #settings-menu {
+      position: absolute;
+      top: calc(100% + 0.5rem);
+      right: 0;
+      z-index: 10;
+      padding: 0.5rem;
+      background: #fff;
+      border: 1px solid #e4e4e7;
+      border-radius: 0.75rem;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
+    }
+    .bar #close-session { white-space: nowrap; background: #dc2626; }
+    .bar #close-session:hover { background: #b91c1c; }
 
     /* Here now */
     #here { padding: 1.5rem; }
@@ -242,8 +260,12 @@
     </form>
     <section class="card">
       <h2>Open sessions</h2>
-      <ul id="sessions"></ul>
+      <ul id="sessions" class="sessions"></ul>
       <p id="sessions-empty" class="hint">No sessions yet. Start one above.</p>
+    </section>
+    <section id="closed-card" class="card" hidden>
+      <h2>Closed sessions</h2>
+      <ul id="closed" class="sessions"></ul>
     </section>
   </main>
 
@@ -253,6 +275,14 @@
       <div>
         <span>You: <b id="me"></b></span>
         <button id="leave" class="ghost" type="button">Leave</button>
+        <div class="settings" hidden>
+          <button id="settings" class="ghost" type="button" aria-label="Session settings" aria-haspopup="true" aria-expanded="false">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          </button>
+          <div id="settings-menu" hidden>
+            <button id="close-session" type="button">Close voting session</button>
+          </div>
+        </div>
       </div>
     </header>
     <div class="split">
@@ -324,24 +354,33 @@
     // Lobby. Sessions live in the `sessions` table so they stay listed after everyone leaves.
     let sessions = []; // newest first
 
-    function renderSessions() {
-      $('sessions').replaceChildren(...sessions.map((s) => {
-        const li = document.createElement('li');
-        const info = document.createElement('div');
-        info.className = 'info';
-        const title = document.createElement('strong');
-        title.textContent = s.title;
-        const admin = document.createElement('span');
-        admin.textContent = 'Admin: ' + (s.admin_id === DEVICE ? 'You' : s.admin_name);
-        info.append(title, admin);
+    function sessionItem(s, joinable) {
+      const li = document.createElement('li');
+      const info = document.createElement('div');
+      info.className = 'info';
+      const title = document.createElement('strong');
+      title.textContent = s.title;
+      const admin = document.createElement('span');
+      admin.textContent = 'Admin: ' + (s.admin_id === DEVICE ? 'You' : s.admin_name);
+      info.append(title, admin);
+      li.append(info);
+      if (joinable) {
         const join = document.createElement('button');
         join.type = 'button';
         join.dataset.id = s.id;
         join.textContent = 'Join';
-        li.append(info, join);
-        return li;
-      }));
-      $('sessions-empty').hidden = sessions.length > 0;
+        li.append(join);
+      }
+      return li;
+    }
+
+    function renderSessions() {
+      const open = sessions.filter((s) => !s.closed_at);
+      const closed = sessions.filter((s) => s.closed_at);
+      $('sessions').replaceChildren(...open.map((s) => sessionItem(s, true)));
+      $('sessions-empty').hidden = open.length > 0;
+      $('closed').replaceChildren(...closed.map((s) => sessionItem(s, false)));
+      $('closed-card').hidden = closed.length === 0;
     }
 
     async function loadSessions() {
@@ -353,7 +392,7 @@
         $('sessions-empty').textContent = "Couldn't load sessions. Refresh to try again.";
       } else {
         sessions = data;
-        $('sessions-empty').textContent = 'No sessions yet. Start one above.';
+        $('sessions-empty').textContent = 'No open sessions. Start one above.';
       }
       renderSessions();
     }
@@ -400,7 +439,7 @@
       if (!b) return;
       const name = requireName();
       const s = sessions.find((x) => x.id === b.dataset.id);
-      if (name && s) enterSession(s, name);
+      if (name && s && !s.closed_at) enterSession(s, name);
     });
 
     const CHECK = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L19 7"/></svg>';
@@ -554,7 +593,7 @@
     }
 
     function send(event, payload) {
-      channel.send({ type: 'broadcast', event, payload });
+      return channel.send({ type: 'broadcast', event, payload });
     }
 
     function sendRound() {
@@ -693,6 +732,11 @@
           if (round.state === 'taken' && votes.has(TAB) && votes.get(TAB).round === round.id) sendVote();
           render();
         })
+        .on('broadcast', { event: 'closed' }, ({ payload }) => {
+          // The admin closed the session: everyone goes back to the lobby.
+          if (ch !== channel || payload.by !== session.admin_id) return;
+          leaveSession();
+        })
         .on('broadcast', { event: 'vote' }, ({ payload }) => {
           if (ch !== channel) return;
           votes.set(payload.tab, payload);
@@ -728,6 +772,8 @@
       me = name;
       $('room-title').textContent = s.title;
       $('me').textContent = name;
+      document.querySelector('.settings').hidden = !isAdmin();
+      showMenu(false);
       hideRoomSections();
       $('lobby').hidden = true;
       $('room').hidden = false;
@@ -739,7 +785,35 @@
       }
     }
 
-    $('leave').addEventListener('click', async () => {
+    function showMenu(open) {
+      $('settings-menu').hidden = !open;
+      $('settings').setAttribute('aria-expanded', String(open));
+    }
+
+    $('settings').addEventListener('click', () => showMenu($('settings-menu').hidden));
+
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest('.settings')) showMenu(false);
+    });
+
+    $('close-session').addEventListener('click', async (e) => {
+      const button = e.currentTarget;
+      button.disabled = true;
+      const closed_at = new Date().toISOString();
+      const { error } = await client.from('sessions').update({ closed_at }).eq('id', session.id);
+      button.disabled = false;
+      if (error) {
+        button.textContent = "Couldn't close. Try again.";
+        return;
+      }
+      button.textContent = 'Close voting session';
+      const s = sessions.find((x) => x.id === session.id);
+      if (s) s.closed_at = closed_at;
+      await send('closed', { by: DEVICE });
+      leaveSession();
+    });
+
+    async function leaveSession() {
       await saveRound(); // if the last round wasn't saved yet
       const ch = channel;
       channel = null;
@@ -752,14 +826,20 @@
       $('room').hidden = true;
       $('lobby').hidden = false;
       loadSessions();
-    });
+    }
 
-    // New sessions show up in the lobby without a refresh.
+    $('leave').addEventListener('click', leaveSession);
+
+    // New and closed sessions show up in the lobby without a refresh.
     if (client) {
       client.channel('lobby')
         .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'sessions' }, ({ new: s }) => {
           if (sessions.some((x) => x.id === s.id)) return;
           sessions.unshift(s);
+          renderSessions();
+        })
+        .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'sessions' }, ({ new: s }) => {
+          sessions = sessions.map((x) => (x.id === s.id ? s : x));
           renderSessions();
         })
         .subscribe();
