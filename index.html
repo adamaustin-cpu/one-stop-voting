@@ -338,21 +338,44 @@
     function renderAdmin(isMe) {
       document.getElementById('admin').hidden = !isMe;
       if (!isMe) return;
-      const voting = myMeta.round === 'voting';
+      const voting = Boolean(round) && round.state === 'voting';
       document.getElementById('round-status').textContent =
         voting ? 'Round running. Votes stay hidden until you close voting.' :
-        myMeta.round === 'taken' ? 'Voting closed. Everyone sees the votes until you start a new round.' :
+        round ? 'Voting closed. Everyone sees the votes until you start a new round.' :
         'No round running.';
       document.getElementById('vote-type').disabled = voting; // no switching mid-vote
       document.getElementById('start-round').hidden = voting;
       document.getElementById('close-voting').hidden = !voting;
     }
 
-    // Planning poker. While a round is open each tab only shares *that* it voted.
-    // The card itself is shared once the admin closes voting, so nobody can peek.
+    // Planning poker. Presence only says who is here and who holds the seat:
+    // Supabase allows just a few presence updates per tab every 30 seconds.
+    // Rounds and votes travel as broadcast messages, which have no such limit.
+    // While a round is open a tab only says *that* it voted; the card itself is
+    // sent once the admin closes voting, so nobody can peek.
     const CARDS = ['?', '1', '2', '3', '5', '8', '13', '21', '34', '55', '100'];
-    let pick = null; // { round, value } this tab's current card
-    let view = null; // last state rendered, to redraw right after a pick
+    let round = null;       // { id, state: 'voting' | 'taken', tab } as sent by the admin
+    let pick = null;        // { round, value } this tab's current card
+    const votes = new Map(); // tab -> { name, round, value } (value null until voting closes)
+    let metas = [];         // latest presence list
+    let me = '';
+
+    function send(event, payload) {
+      channel.send({ type: 'broadcast', event, payload });
+    }
+
+    function sendRound() {
+      if (round && round.tab === TAB) send('round', round);
+    }
+
+    function sendVote() {
+      if (!round) return;
+      const mine = pick && pick.round === round.id ? pick.value : null;
+      const msg = { tab: TAB, name: me, round: round.id, voted: mine !== null,
+        value: round.state === 'taken' ? mine : null };
+      votes.set(TAB, msg);
+      send('vote', msg);
+    }
 
     function rank(v) {
       if (v === null) return Infinity; // no vote last
@@ -361,28 +384,45 @@
       return Number(v);
     }
 
-    function renderPoker(round, names, byName, me) {
-      document.getElementById('poker').hidden = !round;
-      if (!round) return;
-      const open = round.round === 'voting';
+    function render() {
+      const names = [...new Set(metas.map((m) => m.name).filter(Boolean))];
+      const admin = findAdmin(metas);
+      // A round only exists while the admin who started it is still here.
+      const live = round && admin && admin.tab === round.tab ? round : null;
+      // One vote per name, even with the app open in two tabs.
+      const here = new Set(metas.map((m) => m.tab));
+      const byName = new Map();
+      votes.forEach((v, tab) => {
+        if (!live || v.round !== live.id || !v.voted || !here.has(tab)) return;
+        const seen = byName.get(v.name);
+        if (!seen || (seen.value === null && v.value !== null)) byName.set(v.name, v);
+      });
+      renderHere(names, me, live && live.state === 'voting' ? new Set(byName.keys()) : null);
+      renderSeat(admin);
+      renderPoker(live, admin, names, byName);
+    }
+
+    function renderPoker(live, admin, names, byName) {
+      document.getElementById('poker').hidden = !live;
+      if (!live) return;
+      const open = live.state === 'voting';
       document.getElementById('poker-title').textContent = open ? 'Planning Poker' : 'Planning Poker · voting closed';
       document.getElementById('voting').hidden = !open;
       document.getElementById('results').hidden = open;
       if (open) {
-        const mine = pick && pick.round === round.roundId ? pick.value : null;
+        const mine = pick && pick.round === live.id ? pick.value : null;
         document.querySelectorAll('#cards button').forEach((b) => {
           b.setAttribute('aria-pressed', String(b.dataset.value === mine));
         });
-        const closer = round.tab === TAB ? 'you close' : round.name + ' closes';
+        const closer = admin.tab === TAB ? 'you close' : admin.name + ' closes';
         document.getElementById('pick-hint').textContent = mine === null
           ? 'Pick a card. Nobody sees it until ' + closer + ' voting.'
           : 'Your vote: ' + mine + '. You can change it until ' + closer + ' voting.';
         return;
       }
       const rows = names.map((n) => {
-        const m = byName.get(n);
-        const card = m && m.card && m.card.round === round.roundId ? m.card.value : '…';
-        return { name: n === me ? n + ' (you)' : n, value: m ? card : null };
+        const v = byName.get(n);
+        return { name: n === me ? n + ' (you)' : n, value: v ? (v.value === null ? '…' : v.value) : null };
       }).sort((a, b) => rank(a.value) - rank(b.value) || a.name.localeCompare(b.name));
       document.getElementById('votes-count').textContent =
         'Votes · ' + rows.filter((r) => r.value !== null).length + ' of ' + rows.length;
@@ -410,47 +450,46 @@
 
     document.getElementById('cards').addEventListener('click', (e) => {
       const b = e.target.closest('button');
-      const round = view && view[0];
-      if (!b || !round || round.round !== 'voting') return;
-      const same = pick && pick.round === round.roundId && pick.value === b.dataset.value;
-      pick = same ? null : { round: round.roundId, value: b.dataset.value };
-      publish({ voted: pick ? pick.round : null });
-      renderPoker(...view);
+      if (!b || !round || round.state !== 'voting') return;
+      const same = pick && pick.round === round.id && pick.value === b.dataset.value;
+      pick = same ? null : { round: round.id, value: b.dataset.value };
+      sendVote();
+      render();
     });
 
-    function joinPresence(me) {
+    function joinPresence(name) {
       if (channel || !window.supabase) return;
+      me = name;
       const client = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
       channel = client.channel('room');
-      myMeta = { name: me, tab: TAB };
+      myMeta = { name, tab: TAB };
       channel
         .on('presence', { event: 'sync' }, () => {
-          const names = new Set();
-          const metas = Object.values(channel.presenceState()).flat();
-          metas.forEach((m) => { if (m.name) names.add(m.name); });
+          metas = Object.values(channel.presenceState()).flat();
           const admin = findAdmin(metas);
           // Lost a simultaneous claim: quietly give the seat back.
           if (myMeta.admin && admin && admin.tab !== TAB) {
-            publish({ admin: false, since: null, type: null, round: null, roundId: null });
+            round = null;
+            publish({ admin: false, since: null, type: null });
             return;
           }
-          const round = admin && admin.round ? admin : null;
-          // Voting just closed: share the card this tab picked.
-          if (round && round.round === 'taken' && pick && pick.round === round.roundId &&
-              !(myMeta.card && myMeta.card.round === round.roundId)) {
-            publish({ card: pick });
-          }
-          // One vote per name, even with the app open in two tabs.
-          const byName = new Map();
-          metas.forEach((m) => {
-            if (!round || !m.name || m.voted !== round.roundId) return;
-            const seen = byName.get(m.name);
-            if (!seen || (!seen.card && m.card)) byName.set(m.name, m);
-          });
-          renderHere([...names], me, round && round.round === 'voting' ? new Set(byName.keys()) : null);
-          renderSeat(admin);
-          view = [round, [...names], byName, me];
-          renderPoker(...view);
+          render();
+        })
+        .on('presence', { event: 'join' }, ({ newPresences }) => {
+          // Someone arrived: catch them up on the round and on this tab's vote.
+          if (!newPresences.some((p) => p.tab !== TAB)) return;
+          sendRound();
+          if (round && votes.has(TAB)) sendVote();
+        })
+        .on('broadcast', { event: 'round' }, ({ payload }) => {
+          round = payload;
+          // Voting just closed: send the card this tab picked.
+          if (round.state === 'taken' && votes.has(TAB) && votes.get(TAB).round === round.id) sendVote();
+          render();
+        })
+        .on('broadcast', { event: 'vote' }, ({ payload }) => {
+          votes.set(payload.tab, payload);
+          render();
         })
         .subscribe((status) => {
           if (status === 'SUBSCRIBED') channel.track(myMeta);
@@ -468,21 +507,25 @@
         admin: true,
         since: Date.now(),
         type: document.getElementById('vote-type').value,
-        round: null,
       });
     });
 
     document.getElementById('vote-type').addEventListener('change', (e) => {
-      if (myMeta.round === 'voting') return; // locked mid-vote
+      if (round && round.state === 'voting') return; // locked mid-vote
       publish({ type: e.target.value });
     });
 
     document.getElementById('start-round').addEventListener('click', () => {
-      publish({ round: 'voting', roundId: Date.now() });
+      round = { id: Date.now(), state: 'voting', tab: TAB };
+      sendRound();
+      render();
     });
 
     document.getElementById('close-voting').addEventListener('click', () => {
-      publish({ round: 'taken' });
+      round = { ...round, state: 'taken' };
+      sendRound();
+      if (votes.has(TAB) && votes.get(TAB).round === round.id) sendVote();
+      render();
     });
 
     function show(name) {
