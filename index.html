@@ -16,21 +16,20 @@
     }
     [hidden] { display: none !important; }
 
-    /* Join */
-    #join {
-      min-height: 100vh;
+    /* Lobby */
+    #lobby {
       display: flex;
       flex-direction: column;
-      justify-content: center;
-      gap: 2rem;
-      max-width: 24rem;
+      gap: 1.25rem;
+      max-width: 28rem;
       margin: 0 auto;
-      padding: 2rem 1.5rem;
+      padding: 3rem 1.5rem 2rem;
     }
-    #join header { text-align: center; }
-    #join h1 { font-size: 1.75rem; margin: 0 0 0.5rem; letter-spacing: -0.02em; }
-    #join header p { margin: 0; color: #52525b; }
-    form {
+    #lobby header { text-align: center; margin-bottom: 0.75rem; }
+    #lobby h1 { font-size: 1.75rem; margin: 0 0 0.5rem; letter-spacing: -0.02em; }
+    #lobby header p { margin: 0; color: #52525b; }
+    #lobby h2 { margin: 0; font-size: 0.875rem; font-weight: 600; }
+    .card {
       display: flex;
       flex-direction: column;
       gap: 1rem;
@@ -61,7 +60,16 @@
       cursor: pointer;
     }
     button:hover { background: #4338ca; }
-    .hint { margin: 0; font-size: 0.8125rem; color: #52525b; text-align: center; }
+    .hint { margin: 0; font-size: 0.8125rem; color: #52525b; }
+    .ghost { color: #18181b; background: #fff; border: 1px solid #d4d4d8; }
+    .ghost:hover { background: #f4f4f5; }
+    #sessions { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+    #sessions li { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.75rem 0; }
+    #sessions li + li { border-top: 1px solid #f4f4f5; }
+    #sessions .info { display: flex; flex-direction: column; min-width: 0; }
+    #sessions strong, #sessions .info span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #sessions .info span { font-size: 0.8125rem; color: #52525b; }
+    #sessions button { flex: none; height: 2.25rem; padding: 0 1rem; font-size: 0.875rem; }
 
     /* Room */
     .bar {
@@ -73,7 +81,9 @@
       background: #fff;
       border-bottom: 1px solid #e4e4e7;
     }
-    .bar strong { font-size: 1.125rem; }
+    .bar strong { min-width: 0; font-size: 1.125rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .bar div { flex: none; display: flex; align-items: center; gap: 1rem; }
+    .bar button { height: 2.25rem; padding: 0 1rem; font-size: 0.875rem; }
     .bar span { font-size: 0.875rem; color: #52525b; }
     .bar b { color: #18181b; }
 
@@ -152,15 +162,13 @@
       justify-content: space-between;
       gap: 1rem;
       margin: 1.5rem 1.5rem 0;
-      padding: 0.75rem 0.75rem 0.75rem 1rem;
+      padding: 0.75rem 1rem;
       background: #fff;
-      border: 1px dashed #d4d4d8;
+      border: 1px solid #e4e4e7;
       border-radius: 0.75rem;
     }
-    #seat.taken { border-style: solid; border-color: #e4e4e7; }
     #seat-label { font-size: 0.875rem; color: #52525b; }
     #seat-label b { color: #18181b; }
-    #seat button { height: 2.25rem; padding: 0 1rem; font-size: 0.875rem; }
     #admin {
       flex: none;
       width: 24rem;
@@ -197,30 +205,43 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
 <body>
-  <main id="join" hidden>
+  <main id="lobby" hidden>
     <header>
       <h1>One Stop Voting</h1>
-      <p>One room for every team vote.</p>
+      <p>One place for every team vote.</p>
     </header>
-    <form id="join-form">
+    <div class="card">
       <label>Your name
         <input id="name" name="name" type="text" autocomplete="nickname" maxlength="30" required>
       </label>
-      <button type="submit">Join the room</button>
-      <p class="hint">We'll remember you on this device.</p>
+      <p class="hint">Needed to start or join a session. We'll remember it on this device.</p>
+    </div>
+    <form id="new-session" class="card">
+      <label>New voting session
+        <input id="title" name="title" type="text" maxlength="60" placeholder="e.g. Sprint 42 planning" required>
+      </label>
+      <button type="submit">Start session</button>
+      <p id="create-error" class="hint" hidden>Couldn't start the session. Try again.</p>
     </form>
+    <section class="card">
+      <h2>Open sessions</h2>
+      <ul id="sessions"></ul>
+      <p id="sessions-empty" class="hint">No sessions yet. Start one above.</p>
+    </section>
   </main>
 
   <div id="room" hidden>
     <header class="bar">
-      <strong>One Stop Voting</strong>
-      <span>You: <b id="me"></b></span>
+      <strong id="room-title"></strong>
+      <div>
+        <span>You: <b id="me"></b></span>
+        <button id="leave" class="ghost" type="button">Leave</button>
+      </div>
     </header>
     <div class="split">
       <div class="main">
         <section id="seat" hidden>
           <span id="seat-label"></span>
-          <button id="take-seat" type="button">Take the seat</button>
         </section>
         <section id="poker" hidden>
           <h2 id="poker-title">Planning Poker</h2>
@@ -255,20 +276,111 @@
   </div>
 
   <script>
-    const KEY = 'osv-name';
+    const $ = (id) => document.getElementById(id);
 
-    function getName() {
-      try { return localStorage.getItem(KEY) || ''; } catch (e) { return ''; }
+    function load(key) {
+      try { return localStorage.getItem(key) || ''; } catch (e) { return ''; }
     }
 
-    function saveName(name) {
-      try { localStorage.setItem(KEY, name); } catch (e) { /* stays in memory for this visit */ }
+    function store(key, value) {
+      try { localStorage.setItem(key, value); } catch (e) { /* stays in memory for this visit */ }
     }
+
+    // This device's id. Whoever creates a session is its admin from this device, for good.
+    const DEVICE = load('osv-id') || (() => {
+      const id = crypto.randomUUID();
+      store('osv-id', id);
+      return id;
+    })();
 
     // Public project URL and publishable key: safe to ship in client code.
     const SUPABASE_URL = 'https://xlfkztrjmmaljutauarz.supabase.co';
     const SUPABASE_KEY = 'sb_publishable_PDQf1k2pm7NXnlbVS7cJcw_lceMM57s';
+    const client = window.supabase ? window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY) : null;
     let channel = null;
+    let session = null; // { id, title, admin_id, admin_name } of the session this tab is in
+
+    // Lobby. Sessions live in the `sessions` table so they stay listed after everyone leaves.
+    let sessions = []; // newest first
+
+    function renderSessions() {
+      $('sessions').replaceChildren(...sessions.map((s) => {
+        const li = document.createElement('li');
+        const info = document.createElement('div');
+        info.className = 'info';
+        const title = document.createElement('strong');
+        title.textContent = s.title;
+        const admin = document.createElement('span');
+        admin.textContent = 'Admin: ' + (s.admin_id === DEVICE ? 'You' : s.admin_name);
+        info.append(title, admin);
+        const join = document.createElement('button');
+        join.type = 'button';
+        join.dataset.id = s.id;
+        join.textContent = 'Join';
+        li.append(info, join);
+        return li;
+      }));
+      $('sessions-empty').hidden = sessions.length > 0;
+    }
+
+    async function loadSessions() {
+      const { data, error } = client
+        ? await client.from('sessions').select('*').order('created_at', { ascending: false })
+        : { error: true };
+      if (error) {
+        sessions = [];
+        $('sessions-empty').textContent = "Couldn't load sessions. Refresh to try again.";
+      } else {
+        sessions = data;
+        $('sessions-empty').textContent = 'No sessions yet. Start one above.';
+      }
+      renderSessions();
+    }
+
+    function requireName() {
+      const input = $('name');
+      const name = input.value.trim();
+      if (!name) {
+        input.value = '';
+        input.reportValidity();
+        return '';
+      }
+      store('osv-name', name);
+      return name;
+    }
+
+    $('new-session').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const name = requireName();
+      if (!name) return;
+      const titleInput = $('title');
+      const title = titleInput.value.trim();
+      if (!title) {
+        titleInput.value = '';
+        titleInput.reportValidity();
+        return;
+      }
+      const button = e.target.querySelector('button');
+      button.disabled = true;
+      const { data, error } = client
+        ? await client.from('sessions').insert({ title, admin_id: DEVICE, admin_name: name }).select().single()
+        : { error: true };
+      button.disabled = false;
+      $('create-error').hidden = !error;
+      if (error) return;
+      titleInput.value = '';
+      if (!sessions.some((s) => s.id === data.id)) sessions.unshift(data);
+      renderSessions();
+      enterSession(data, name);
+    });
+
+    $('sessions').addEventListener('click', (e) => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      const name = requireName();
+      const s = sessions.find((x) => x.id === b.dataset.id);
+      if (name && s) enterSession(s, name);
+    });
 
     const CHECK = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L19 7"/></svg>';
 
@@ -276,10 +388,9 @@
     function renderHere(names, me, voters) {
       const others = names.filter((n) => n !== me).sort((a, b) => a.localeCompare(b));
       const list = [me, ...others];
-      document.getElementById('here-count').textContent = 'Here now · ' + list.length +
+      $('here-count').textContent = 'Here now · ' + list.length +
         (voters ? ' · ' + list.filter((n) => voters.has(n)).length + ' voted' : '');
-      const ul = document.getElementById('people');
-      ul.replaceChildren(...list.map((n) => {
+      $('people').replaceChildren(...list.map((n) => {
         const li = document.createElement('li');
         const badge = document.createElement('span');
         badge.className = 'badge';
@@ -299,73 +410,56 @@
         }
         return li;
       }));
-      document.getElementById('here').hidden = false;
+      $('here').hidden = false;
     }
 
-    // Admin seat. Whoever holds it says so in their own presence data, so the
-    // seat frees itself when their tab closes. No database needed.
-    const TAB = Math.random().toString(36).slice(2); // one seat per tab, not per name
-    let myMeta = null; // what this tab currently tracks
+    const TAB = Math.random().toString(36).slice(2);
 
-    function publish(changes) {
-      myMeta = { ...myMeta, ...changes };
-      channel.track(myMeta);
-    }
-
-    // If two people grab the empty seat at the same moment, the earliest claim wins.
-    function findAdmin(metas) {
-      return metas
-        .filter((m) => m.admin)
-        .sort((a, b) => a.since - b.since || a.tab.localeCompare(b.tab))[0] || null;
-    }
-
-    function renderSeat(admin) {
-      const seat = document.getElementById('seat');
-      const label = document.getElementById('seat-label');
-      seat.classList.toggle('taken', Boolean(admin));
-      document.getElementById('take-seat').hidden = Boolean(admin);
-      if (admin) {
-        const who = document.createElement('b');
-        who.textContent = admin.tab === TAB ? 'You' : admin.name;
-        label.replaceChildren('Admin: ', who);
-      } else {
-        label.textContent = 'Admin seat is empty';
-      }
-      seat.hidden = false;
-      renderAdmin(admin && admin.tab === TAB);
+    // The admin is whoever created the session, on the device they created it from.
+    // When they aren't here, nobody runs votes in this session.
+    function renderSeat(isAdmin, adminMeta) {
+      const who = document.createElement('b');
+      who.textContent = isAdmin ? 'You' : adminMeta ? adminMeta.name : session.admin_name;
+      $('seat-label').replaceChildren('Admin: ', who, adminMeta ? '' : ' · not here right now');
+      $('seat').hidden = false;
+      renderAdmin(isAdmin);
     }
 
     function renderAdmin(isMe) {
-      document.getElementById('admin').hidden = !isMe;
+      $('admin').hidden = !isMe;
       if (!isMe) return;
       const voting = Boolean(round) && round.state === 'voting';
-      document.getElementById('round-status').textContent =
+      $('round-status').textContent =
         voting ? 'Round running. Votes stay hidden until you close voting.' :
         round ? 'Voting closed. Everyone sees the votes until you start a new round.' :
         'No round running.';
-      document.getElementById('vote-type').disabled = voting; // no switching mid-vote
-      document.getElementById('start-round').hidden = voting;
-      document.getElementById('close-voting').hidden = !voting;
+      $('vote-type').disabled = voting; // no switching mid-vote
+      $('start-round').hidden = voting;
+      $('close-voting').hidden = !voting;
     }
 
-    // Planning poker. Presence only says who is here and who holds the seat:
+    // Planning poker. Presence only says who is here:
     // Supabase allows just a few presence updates per tab every 30 seconds.
     // Rounds and votes travel as broadcast messages, which have no such limit.
     // While a round is open a tab only says *that* it voted; the card itself is
     // sent once the admin closes voting, so nobody can peek.
     const CARDS = ['?', '1', '2', '3', '5', '8', '13', '21', '34', '55', '100'];
-    let round = null;       // { id, state: 'voting' | 'taken', tab } as sent by the admin
+    let round = null;       // { id, state: 'voting' | 'taken', tab, by } as sent by the admin
     let pick = null;        // { round, value } this tab's current card
     const votes = new Map(); // tab -> { name, round, value } (value null until voting closes)
     let metas = [];         // latest presence list
     let me = '';
+
+    function isAdmin() {
+      return Boolean(session) && session.admin_id === DEVICE;
+    }
 
     function send(event, payload) {
       channel.send({ type: 'broadcast', event, payload });
     }
 
     function sendRound() {
-      if (round && round.tab === TAB) send('round', round);
+      if (round && isAdmin()) send('round', round);
     }
 
     function sendVote() {
@@ -386,11 +480,12 @@
 
     function render() {
       const names = [...new Set(metas.map((m) => m.name).filter(Boolean))];
-      const admin = findAdmin(metas);
-      // A round only exists while the admin who started it is still here.
-      const live = round && admin && admin.tab === round.tab ? round : null;
-      // One vote per name, even with the app open in two tabs.
+      const admin = isAdmin();
+      const adminMeta = metas.find((m) => m.id === session.admin_id) || null;
+      // A round only exists while the admin tab that started it is still here.
       const here = new Set(metas.map((m) => m.tab));
+      const live = round && here.has(round.tab) ? round : null;
+      // One vote per name, even with the app open in two tabs.
       const byName = new Map();
       votes.forEach((v, tab) => {
         if (!live || v.round !== live.id || !v.voted || !here.has(tab)) return;
@@ -398,24 +493,24 @@
         if (!seen || (seen.value === null && v.value !== null)) byName.set(v.name, v);
       });
       renderHere(names, me, live && live.state === 'voting' ? new Set(byName.keys()) : null);
-      renderSeat(admin);
-      renderPoker(live, admin, names, byName);
+      renderSeat(admin, adminMeta);
+      renderPoker(live, admin, adminMeta, names, byName);
     }
 
-    function renderPoker(live, admin, names, byName) {
-      document.getElementById('poker').hidden = !live;
+    function renderPoker(live, admin, adminMeta, names, byName) {
+      $('poker').hidden = !live;
       if (!live) return;
       const open = live.state === 'voting';
-      document.getElementById('poker-title').textContent = open ? 'Planning Poker' : 'Planning Poker · voting closed';
-      document.getElementById('voting').hidden = !open;
-      document.getElementById('results').hidden = open;
+      $('poker-title').textContent = open ? 'Planning Poker' : 'Planning Poker · voting closed';
+      $('voting').hidden = !open;
+      $('results').hidden = open;
       if (open) {
         const mine = pick && pick.round === live.id ? pick.value : null;
         document.querySelectorAll('#cards button').forEach((b) => {
           b.setAttribute('aria-pressed', String(b.dataset.value === mine));
         });
-        const closer = admin.tab === TAB ? 'you close' : admin.name + ' closes';
-        document.getElementById('pick-hint').textContent = mine === null
+        const closer = admin ? 'you close' : (adminMeta ? adminMeta.name : session.admin_name) + ' closes';
+        $('pick-hint').textContent = mine === null
           ? 'Pick a card. Nobody sees it until ' + closer + ' voting.'
           : 'Your vote: ' + mine + '. You can change it until ' + closer + ' voting.';
         return;
@@ -424,9 +519,9 @@
         const v = byName.get(n);
         return { name: n === me ? n + ' (you)' : n, value: v ? (v.value === null ? '…' : v.value) : null };
       }).sort((a, b) => rank(a.value) - rank(b.value) || a.name.localeCompare(b.name));
-      document.getElementById('votes-count').textContent =
+      $('votes-count').textContent =
         'Votes · ' + rows.filter((r) => r.value !== null).length + ' of ' + rows.length;
-      document.getElementById('votes').replaceChildren(...rows.map((r) => {
+      $('votes').replaceChildren(...rows.map((r) => {
         const li = document.createElement('li');
         const who = document.createElement('span');
         who.className = 'who';
@@ -439,7 +534,7 @@
       }));
     }
 
-    document.getElementById('cards').append(...CARDS.map((v) => {
+    $('cards').append(...CARDS.map((v) => {
       const b = document.createElement('button');
       b.type = 'button';
       b.dataset.value = v;
@@ -448,7 +543,7 @@
       return b;
     }));
 
-    document.getElementById('cards').addEventListener('click', (e) => {
+    $('cards').addEventListener('click', (e) => {
       const b = e.target.closest('button');
       if (!b || !round || round.state !== 'voting') return;
       const same = pick && pick.round === round.id && pick.value === b.dataset.value;
@@ -457,95 +552,97 @@
       render();
     });
 
-    function joinPresence(name) {
-      if (channel || !window.supabase) return;
-      me = name;
-      const client = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
-      channel = client.channel('room');
-      myMeta = { name, tab: TAB };
-      channel
+    function hideRoomSections() {
+      ['here', 'seat', 'poker', 'admin'].forEach((id) => { $(id).hidden = true; });
+    }
+
+    // Each session has its own channel, so presence, rounds and votes stay inside it.
+    function joinSession() {
+      const ch = client.channel('session:' + session.id);
+      channel = ch;
+      ch
         .on('presence', { event: 'sync' }, () => {
-          metas = Object.values(channel.presenceState()).flat();
-          const admin = findAdmin(metas);
-          // Lost a simultaneous claim: quietly give the seat back.
-          if (myMeta.admin && admin && admin.tab !== TAB) {
-            round = null;
-            publish({ admin: false, since: null, type: null });
-            return;
-          }
+          if (ch !== channel) return;
+          metas = Object.values(ch.presenceState()).flat();
           render();
         })
         .on('presence', { event: 'join' }, ({ newPresences }) => {
           // Someone arrived: catch them up on the round and on this tab's vote.
-          if (!newPresences.some((p) => p.tab !== TAB)) return;
+          if (ch !== channel || !newPresences.some((p) => p.tab !== TAB)) return;
           sendRound();
           if (round && votes.has(TAB)) sendVote();
         })
         .on('broadcast', { event: 'round' }, ({ payload }) => {
+          if (ch !== channel || payload.by !== session.admin_id) return; // only the admin runs rounds
           round = payload;
           // Voting just closed: send the card this tab picked.
           if (round.state === 'taken' && votes.has(TAB) && votes.get(TAB).round === round.id) sendVote();
           render();
         })
         .on('broadcast', { event: 'vote' }, ({ payload }) => {
+          if (ch !== channel) return;
           votes.set(payload.tab, payload);
           render();
         })
         .subscribe((status) => {
-          if (status === 'SUBSCRIBED') channel.track(myMeta);
-          else { // don't show anything that might be wrong
-            document.getElementById('here').hidden = true;
-            document.getElementById('seat').hidden = true;
-            document.getElementById('poker').hidden = true;
-            document.getElementById('admin').hidden = true;
-          }
+          if (ch !== channel) return;
+          if (status === 'SUBSCRIBED') ch.track({ name: me, tab: TAB, id: DEVICE });
+          else hideRoomSections(); // don't show anything that might be wrong
         });
     }
 
-    document.getElementById('take-seat').addEventListener('click', () => {
-      publish({
-        admin: true,
-        since: Date.now(),
-        type: document.getElementById('vote-type').value,
-      });
-    });
-
-    document.getElementById('vote-type').addEventListener('change', (e) => {
-      if (round && round.state === 'voting') return; // locked mid-vote
-      publish({ type: e.target.value });
-    });
-
-    document.getElementById('start-round').addEventListener('click', () => {
-      round = { id: Date.now(), state: 'voting', tab: TAB };
+    $('start-round').addEventListener('click', () => {
+      round = { id: Date.now(), state: 'voting', tab: TAB, by: DEVICE };
       sendRound();
       render();
     });
 
-    document.getElementById('close-voting').addEventListener('click', () => {
+    $('close-voting').addEventListener('click', () => {
       round = { ...round, state: 'taken' };
       sendRound();
       if (votes.has(TAB) && votes.get(TAB).round === round.id) sendVote();
       render();
     });
 
-    function show(name) {
-      const joined = Boolean(name);
-      document.getElementById('join').hidden = joined;
-      document.getElementById('room').hidden = !joined;
-      document.getElementById('me').textContent = name;
-      if (joined) joinPresence(name);
-      else document.getElementById('name').focus();
+    function enterSession(s, name) {
+      session = s;
+      me = name;
+      $('room-title').textContent = s.title;
+      $('me').textContent = name;
+      hideRoomSections();
+      $('lobby').hidden = true;
+      $('room').hidden = false;
+      if (client) joinSession();
     }
 
-    document.getElementById('join-form').addEventListener('submit', (e) => {
-      e.preventDefault();
-      const name = document.getElementById('name').value.trim();
-      if (!name) return;
-      saveName(name);
-      show(name);
+    $('leave').addEventListener('click', () => {
+      const ch = channel;
+      channel = null;
+      if (ch) client.removeChannel(ch);
+      session = null;
+      round = null;
+      pick = null;
+      votes.clear();
+      metas = [];
+      $('room').hidden = true;
+      $('lobby').hidden = false;
+      loadSessions();
     });
 
-    show(getName());
+    // New sessions show up in the lobby without a refresh.
+    if (client) {
+      client.channel('lobby')
+        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'sessions' }, ({ new: s }) => {
+          if (sessions.some((x) => x.id === s.id)) return;
+          sessions.unshift(s);
+          renderSessions();
+        })
+        .subscribe();
+    }
+
+    $('name').value = load('osv-name');
+    $('lobby').hidden = false;
+    loadSessions();
   </script>
 </body>
 </html>
