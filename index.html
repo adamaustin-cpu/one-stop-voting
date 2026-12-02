@@ -105,6 +105,57 @@
       border-radius: 50%;
     }
     #people .who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+    /* Admin seat + split screen */
+    #room { min-height: 100vh; display: flex; flex-direction: column; }
+    .split { flex: 1; display: flex; }
+    .split > .main { flex: 1; min-width: 0; }
+    #seat {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      margin: 1.5rem 1.5rem 0;
+      padding: 0.75rem 0.75rem 0.75rem 1rem;
+      background: #fff;
+      border: 1px dashed #d4d4d8;
+      border-radius: 0.75rem;
+    }
+    #seat.taken { border-style: solid; border-color: #e4e4e7; }
+    #seat-label { font-size: 0.875rem; color: #52525b; }
+    #seat-label b { color: #18181b; }
+    #seat button { height: 2.25rem; padding: 0 1rem; font-size: 0.875rem; }
+    #admin {
+      flex: none;
+      width: 24rem;
+      display: flex;
+      flex-direction: column;
+      gap: 1.25rem;
+      padding: 1.5rem;
+      background: #fff;
+      border-left: 1px solid #e4e4e7;
+    }
+    #admin h2 { margin: 0; font-size: 1rem; }
+    #admin select {
+      display: block;
+      width: 100%;
+      height: 3rem;
+      margin-top: 0.5rem;
+      padding: 0 0.875rem;
+      font: inherit;
+      color: inherit;
+      background: #fff;
+      border: 1px solid #d4d4d8;
+      border-radius: 0.625rem;
+    }
+    #round-status { margin: 0; font-size: 0.875rem; color: #52525b; }
+    #admin .actions { display: flex; flex-direction: column; gap: 0.75rem; }
+    #admin .secondary { color: #3730a3; background: #e0e7ff; }
+    #admin .secondary:hover { background: #c7d2fe; }
+    @media (max-width: 48rem) {
+      .split { flex-direction: column; }
+      #admin { width: auto; border-left: 0; border-top: 1px solid #e4e4e7; }
+    }
   </style>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
@@ -128,10 +179,31 @@
       <strong>One Stop Voting</strong>
       <span>You: <b id="me"></b></span>
     </header>
-    <section id="here" hidden>
-      <h2 id="here-count"></h2>
-      <ul id="people"></ul>
-    </section>
+    <div class="split">
+      <div class="main">
+        <section id="seat" hidden>
+          <span id="seat-label"></span>
+          <button id="take-seat" type="button">Take the seat</button>
+        </section>
+        <section id="here" hidden>
+          <h2 id="here-count"></h2>
+          <ul id="people"></ul>
+        </section>
+      </div>
+      <aside id="admin" hidden>
+        <h2>Admin</h2>
+        <label>Kind of vote
+          <select id="vote-type">
+            <option>Planning Poker</option>
+          </select>
+        </label>
+        <p id="round-status"></p>
+        <div class="actions">
+          <button id="start-round" type="button">Start new round of voting</button>
+          <button id="take-votes" type="button" class="secondary">Take votes</button>
+        </div>
+      </aside>
+    </div>
   </div>
 
   <script>
@@ -170,23 +242,98 @@
       document.getElementById('here').hidden = false;
     }
 
+    // Admin seat. Whoever holds it says so in their own presence data, so the
+    // seat frees itself when their tab closes. No database needed.
+    const TAB = Math.random().toString(36).slice(2); // one seat per tab, not per name
+    let myMeta = null; // what this tab currently tracks
+
+    function publish(changes) {
+      myMeta = { ...myMeta, ...changes };
+      channel.track(myMeta);
+    }
+
+    // If two people grab the empty seat at the same moment, the earliest claim wins.
+    function findAdmin(metas) {
+      return metas
+        .filter((m) => m.admin)
+        .sort((a, b) => a.since - b.since || a.tab.localeCompare(b.tab))[0] || null;
+    }
+
+    function renderSeat(admin) {
+      const seat = document.getElementById('seat');
+      const label = document.getElementById('seat-label');
+      seat.classList.toggle('taken', Boolean(admin));
+      document.getElementById('take-seat').hidden = Boolean(admin);
+      if (admin) {
+        const who = document.createElement('b');
+        who.textContent = admin.tab === TAB ? 'You' : admin.name;
+        label.replaceChildren('Admin: ', who);
+      } else {
+        label.textContent = 'Admin seat is empty';
+      }
+      seat.hidden = false;
+      renderAdmin(admin && admin.tab === TAB);
+    }
+
+    function renderAdmin(isMe) {
+      document.getElementById('admin').hidden = !isMe;
+      if (!isMe) return;
+      const round = myMeta.round;
+      document.getElementById('round-status').textContent =
+        round === 'voting' ? 'Voting in progress.' :
+        round === 'taken' ? 'Votes taken.' : 'No round running.';
+      document.getElementById('take-votes').hidden = round !== 'voting';
+    }
+
     function joinPresence(me) {
       if (channel || !window.supabase) return;
       const client = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
       channel = client.channel('room');
+      myMeta = { name: me, tab: TAB };
       channel
         .on('presence', { event: 'sync' }, () => {
           const names = new Set();
-          Object.values(channel.presenceState()).forEach((metas) => {
-            metas.forEach((m) => { if (m.name) names.add(m.name); });
-          });
+          const metas = Object.values(channel.presenceState()).flat();
+          metas.forEach((m) => { if (m.name) names.add(m.name); });
           renderHere([...names], me);
+          const admin = findAdmin(metas);
+          // Lost a simultaneous claim: quietly give the seat back.
+          if (myMeta.admin && admin && admin.tab !== TAB) {
+            publish({ admin: false, since: null, type: null, round: null });
+            return;
+          }
+          renderSeat(admin);
         })
         .subscribe((status) => {
-          if (status === 'SUBSCRIBED') channel.track({ name: me });
-          else document.getElementById('here').hidden = true; // don't show a list that might be wrong
+          if (status === 'SUBSCRIBED') channel.track(myMeta);
+          else { // don't show anything that might be wrong
+            document.getElementById('here').hidden = true;
+            document.getElementById('seat').hidden = true;
+            document.getElementById('admin').hidden = true;
+          }
         });
     }
+
+    document.getElementById('take-seat').addEventListener('click', () => {
+      publish({
+        admin: true,
+        since: Date.now(),
+        type: document.getElementById('vote-type').value,
+        round: null,
+      });
+    });
+
+    document.getElementById('vote-type').addEventListener('change', (e) => {
+      publish({ type: e.target.value });
+    });
+
+    document.getElementById('start-round').addEventListener('click', () => {
+      publish({ round: 'voting' });
+    });
+
+    document.getElementById('take-votes').addEventListener('click', () => {
+      publish({ round: 'taken' });
+    });
 
     function show(name) {
       const joined = Boolean(name);
