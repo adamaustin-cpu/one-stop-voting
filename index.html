@@ -111,7 +111,12 @@
     .name-row { display: flex; gap: 0.5rem; margin-top: 0.375rem; }
     .name-row input { margin-top: 0; }
     .name-row button { flex: none; }
-    #you-card.saved input { padding: 0; font-weight: 600; background: none; border-color: transparent; cursor: pointer; }
+    #name-view { display: none; margin: 0; font-size: 0.875rem; color: var(--muted); }
+    #name-view b { color: var(--ink); }
+    #you-card.saved > * { display: none; }
+    #you-card.saved > #name-view { display: block; }
+    .link { height: auto; padding: 0; font-size: inherit; color: var(--blue); background: none; border: 0; box-shadow: none; }
+    .link:hover { background: none; text-decoration: underline; }
     #new-session { grid-area: new; }
     #open-card { grid-area: open; }
     #closed-card { grid-area: closed; }
@@ -503,6 +508,7 @@
         <button id="name-save" type="button" class="ghost">Save</button>
       </div>
       <p class="hint">Needed to start or join a session. We'll remember it on this device.</p>
+      <p id="name-view">Voting as <b id="name-text"></b> · <button id="name-edit" type="button" class="link">Change name</button></p>
     </div>
     <form id="new-session" class="card">
       <h2>New voting session</h2>
@@ -670,29 +676,25 @@
       renderSessions();
     }
 
-    // A saved name shows as plain text; focusing it (or Edit) makes it editable again.
+    // A saved name shows as plain text; "Change name" brings the field back.
     function saveName() {
       const input = $('name');
       const name = input.value.trim();
       input.value = name;
       if (name) store('osv-name', name);
+      $('name-text').textContent = name;
       $('you-card').classList.toggle('saved', !!name);
-      $('name-save').textContent = name ? 'Edit' : 'Save';
       return name;
     }
 
-    $('name').addEventListener('focus', () => {
-      $('you-card').classList.remove('saved');
-      $('name-save').textContent = 'Save';
-    });
     $('name').addEventListener('blur', saveName);
     $('name').addEventListener('keydown', (e) => { if (e.key === 'Enter') e.target.blur(); });
-    // Keep focus in the field on press, so the click knows whether it's Save or Edit.
+    // Keep focus in the field on press so the click itself does the save.
     $('name-save').addEventListener('mousedown', (e) => e.preventDefault());
-    $('name-save').addEventListener('click', () => {
-      const input = $('name');
-      if (document.activeElement === input) input.blur();
-      else input.focus();
+    $('name-save').addEventListener('click', () => $('name').blur());
+    $('name-edit').addEventListener('click', () => {
+      $('you-card').classList.remove('saved');
+      $('name').focus();
     });
 
     function requireName() {
