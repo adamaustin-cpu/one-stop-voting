@@ -1106,11 +1106,12 @@
     // has answered, then, once the answers have arrived, starts the next round.
     function advanceCombo() {
       if (!round || !comboStep(round) || round.tab !== TAB || !isAdmin()) return;
-      const rows = resultRows(round);
       if (round.state === 'voting') {
-        if (rows.length && rows.every((r) => r.value !== null)) closeVoting();
-        return;
+        const rows = resultRows(round);
+        if (!rows.length || rows.some((r) => r.value === null)) return;
+        closeVoting(); // and carry on: the answers may all be here already (e.g. admin alone)
       }
+      const rows = resultRows(round);
       if (rows.some((r) => r.value === '…')) return; // answers still arriving
       const answers = rows.map((r) => r.value).filter((v) => v !== null);
       const sure = answers.length > 0 && answers.every((v) => v === LESS);
