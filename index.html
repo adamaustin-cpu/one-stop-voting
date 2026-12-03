@@ -89,7 +89,7 @@
     .bar span { font-size: 0.875rem; color: #52525b; }
     .bar b { color: #18181b; }
 
-    /* Admin settings menu */
+    /* Host settings menu */
     .settings { position: relative; }
     .bar #settings { display: grid; place-items: center; width: 2.25rem; padding: 0; color: #52525b; }
     #settings-menu {
@@ -229,7 +229,7 @@
     #answers button[aria-checked="true"] { background: #eef2ff; border-color: #4f46e5; }
     #answers button[aria-checked="true"]::before { border: 5px solid #4f46e5; }
 
-    /* Admin seat + split screen */
+    /* Host seat + split screen */
     #room { min-height: 100vh; display: flex; flex-direction: column; }
     .split { flex: 1; display: flex; }
     .split > .main { flex: 1; min-width: 0; }
@@ -246,7 +246,7 @@
     }
     #seat-label { font-size: 0.875rem; color: #52525b; }
     #seat-label b { color: #18181b; }
-    #admin {
+    #host {
       flex: none;
       width: 24rem;
       display: flex;
@@ -256,7 +256,7 @@
       background: #fff;
       border-left: 1px solid #e4e4e7;
     }
-    #admin h2 { margin: 0; font-size: 1rem; }
+    #host h2 { margin: 0; font-size: 1rem; }
     select:disabled { color: #52525b; background: #f4f4f5; cursor: not-allowed; }
     select {
       display: block;
@@ -273,10 +273,10 @@
     #round-status { margin: 0; font-size: 0.875rem; color: #52525b; }
     #kind-settings { display: flex; flex-direction: column; gap: 1.25rem; }
     #kind-settings .optional { font-weight: 400; color: #52525b; }
-    #admin .actions { display: flex; flex-direction: column; gap: 0.75rem; }
+    #host .actions { display: flex; flex-direction: column; gap: 0.75rem; }
     @media (max-width: 48rem) {
       .split { flex-direction: column; }
-      #admin { width: auto; border-left: 0; border-top: 1px solid #e4e4e7; }
+      #host { width: auto; border-left: 0; border-top: 1px solid #e4e4e7; }
       #cards { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.625rem; }
       #cards button { height: 4rem; font-size: 1.375rem; }
     }
@@ -359,8 +359,8 @@
           <p id="rounds-empty" class="hint" hidden></p>
         </section>
       </div>
-      <aside id="admin" hidden>
-        <h2>Admin</h2>
+      <aside id="host" hidden>
+        <h2>Host</h2>
         <label>Kind of vote
           <select id="vote-type"></select>
         </label>
@@ -385,7 +385,7 @@
       try { localStorage.setItem(key, value); } catch (e) { /* stays in memory for this visit */ }
     }
 
-    // This device's id. Whoever creates a session is its admin from this device, for good.
+    // This device's id. Whoever creates a session is its host from this device, for good.
     const DEVICE = load('osv-id') || (() => {
       const id = crypto.randomUUID();
       store('osv-id', id);
@@ -408,9 +408,9 @@
       info.className = 'info';
       const title = document.createElement('strong');
       title.textContent = s.title;
-      const admin = document.createElement('span');
-      admin.textContent = 'Admin: ' + (s.admin_id === DEVICE ? 'You' : s.admin_name);
-      info.append(title, admin);
+      const host = document.createElement('span');
+      host.textContent = 'Host: ' + (s.admin_id === DEVICE ? 'You' : s.admin_name);
+      info.append(title, host);
       li.append(info);
       const b = document.createElement('button');
       b.type = 'button';
@@ -421,7 +421,7 @@
       return li;
     }
 
-    // A session counts as closed once its admin closes it, or 12 hours after it started.
+    // A session counts as closed once its host closes it, or 12 hours after it started.
     const MAX_AGE = 12 * 60 * 60 * 1000;
     const isClosed = (s) => Boolean(s.closed_at) || Date.now() - new Date(s.created_at) > MAX_AGE;
 
@@ -558,11 +558,11 @@
       return a;
     }
 
-    // Kinds of vote. Each entry in KINDS is one option in the admin's "Kind of vote"
+    // Kinds of vote. Each entry in KINDS is one option in the host's "Kind of vote"
     // menu and owns everything that differs between kinds. The rest of the app only
     // runs rounds, collects one value per person and saves them. To add a kind, add an
     // entry with these parts:
-    //   settings      fields the admin fills in before starting a round:
+    //   settings      fields the host fills in before starting a round:
     //                 [{ key, label, optional, placeholder }]. The round carries them
     //                 as `settings` ({ key: text }, blanks left out) and they are saved with it.
     //   header(settings)          node shown under the vote title, or null
@@ -826,7 +826,7 @@
       },
 
       // Two steps in one: first everyone answers "Smaller than a 5?" with a yes/not sure.
-      // Once all votes are in, the admin's tab moves the room on by itself: to a round of
+      // Once all votes are in, the host's tab moves the room on by itself: to a round of
       // "Smaller than a 5?" if everyone was sure, otherwise to Planning Poker. The second
       // round runs as that kind (its name kept in settings.stage) under this title.
       'Smaller/Planning Combo': {
@@ -857,12 +857,12 @@
       return comboStep(r) ? ASK : KINDS[r.settings.stage];
     }
 
-    // Admin panel: one menu option per kind, and the chosen kind's settings fields.
+    // Host panel: one menu option per kind, and the chosen kind's settings fields.
     $('vote-type').append(...Object.keys(KINDS).map((k) => el('option', '', k)));
     // Session type in the lobby: Freestyle, or one kind locked for the whole session.
     $('session-type').append(...Object.keys(KINDS).map((k) => el('option', '', k)));
 
-    // The kind a session is locked to, or '' for Freestyle (the admin picks each round).
+    // The kind a session is locked to, or '' for Freestyle (the host picks each round).
     const lockedKind = () => (session && KINDS[session.kind] ? session.kind : '');
 
     function renderKindSettings() {
@@ -932,14 +932,14 @@
       renderHistory();
     }
 
-    // The admin saves a round shortly after closing voting, once everyone's cards have arrived.
+    // The host saves a round shortly after closing voting, once everyone's cards have arrived.
     let saveTimer = null;
     let saved = null; // round id already saved
 
     async function saveRound() {
       clearTimeout(saveTimer);
       saveTimer = null;
-      if (!round || round.state !== 'taken' || saved === round.id || !isAdmin() || comboStep(round)) return;
+      if (!round || round.state !== 'taken' || saved === round.id || !isHost() || comboStep(round)) return;
       saved = round.id;
       const ch = channel;
       const votes = resultRows(round).map((r) => ({ name: r.name, value: r.value === '…' ? null : r.value }));
@@ -950,18 +950,18 @@
       loadHistory();
     }
 
-    // The admin is whoever created the session, on the device they created it from.
+    // The host is whoever created the session, on the device they created it from.
     // When they aren't here, nobody runs votes in this session.
-    function renderSeat(isAdmin, adminMeta) {
+    function renderSeat(isHost, hostMeta) {
       const who = document.createElement('b');
-      who.textContent = isAdmin ? 'You' : adminMeta ? adminMeta.name : session.admin_name;
-      $('seat-label').replaceChildren('Admin: ', who, adminMeta ? '' : ' · not here right now');
+      who.textContent = isHost ? 'You' : hostMeta ? hostMeta.name : session.admin_name;
+      $('seat-label').replaceChildren('Host: ', who, hostMeta ? '' : ' · not here right now');
       $('seat').hidden = false;
-      renderAdmin(isAdmin);
+      renderHost(isHost);
     }
 
-    function renderAdmin(isMe) {
-      $('admin').hidden = !isMe;
+    function renderHost(isMe) {
+      $('host').hidden = !isMe;
       if (!isMe) return;
       const voting = Boolean(round) && round.state === 'voting';
       $('round-status').textContent =
@@ -977,14 +977,14 @@
     // Supabase allows just a few presence updates per tab every 30 seconds.
     // Rounds and votes travel as broadcast messages, which have no such limit.
     // While a round is open a tab only says *that* it voted; the value itself is
-    // sent once the admin closes voting, so nobody can peek.
-    let round = null;       // { id, state: 'voting' | 'taken', tab, by, kind, settings } as sent by the admin
+    // sent once the host closes voting, so nobody can peek.
+    let round = null;       // { id, state: 'voting' | 'taken', tab, by, kind, settings } as sent by the host
     let pick = null;        // { round, value } this tab's current vote
     const votes = new Map(); // tab -> { name, round, value } (value null until voting closes)
     let metas = [];         // latest presence list
     let me = '';
 
-    function isAdmin() {
+    function isHost() {
       return Boolean(session) && session.admin_id === DEVICE;
     }
 
@@ -993,7 +993,7 @@
     }
 
     function sendRound() {
-      if (round && isAdmin()) send('round', round);
+      if (round && isHost()) send('round', round);
     }
 
     function sendVote() {
@@ -1030,7 +1030,7 @@
       });
     }
 
-    // A round only exists while the admin tab that started it is still here.
+    // A round only exists while the host tab that started it is still here.
     function liveRound() {
       const here = new Set(metas.map((m) => m.tab));
       return round && here.has(round.tab) ? round : null;
@@ -1042,8 +1042,8 @@
     function render() {
       advanceCombo();
       const names = presentNames();
-      const admin = isAdmin();
-      const adminMeta = metas.find((m) => m.id === session.admin_id) || null;
+      const host = isHost();
+      const hostMeta = metas.find((m) => m.id === session.admin_id) || null;
       const live = liveRound();
       // Kinds with a default answer vote it for you as soon as the round opens.
       const preset = live && live.state === 'voting' && kindFor(live).defaultValue;
@@ -1052,18 +1052,18 @@
         sendVote();
       }
       // In a locked session anyone can start the next vote, since its kind is already known.
-      // The admin's tab starts it, so the button only shows while the admin is here.
-      $('next').hidden = admin || !lockedKind() || !adminMeta || !betweenVotes(live);
+      // The host's tab starts it, so the button only shows while the host is here.
+      $('next').hidden = host || !lockedKind() || !hostMeta || !betweenVotes(live);
       nextFrom = live ? live.id : null;
       const open = live && live.state === 'voting';
       renderHere(names, me, open ? votesByName(live) : null, open ? kindFor(live).liveIcon : null);
-      renderSeat(admin, adminMeta);
-      renderVote(live, admin, adminMeta);
+      renderSeat(host, hostMeta);
+      renderVote(live, host);
     }
 
     let ballotKind = null; // kind whose ballot is built in #ballot
 
-    function renderVote(live, admin, adminMeta) {
+    function renderVote(live, host) {
       $('vote').hidden = !live;
       if (!live) return;
       const name = kindName(live);
@@ -1082,7 +1082,7 @@
         }
         const mine = pick && pick.round === live.id ? pick.value : null;
         kind.showPick($('ballot'), mine);
-        const closer = admin ? 'you close' : (adminMeta ? adminMeta.name : session.admin_name) + ' closes';
+        const closer = host ? 'you close' : 'the host closes';
         $('pick-hint').textContent = mine === null
           ? kind.prompt + (kind.liveIcon ? '. Everyone sees your pick as you make it.' : '. Nobody sees it until ' + closer + ' voting.')
           : 'Your vote: ' + mine + '. You can change it until ' + closer + ' voting.';
@@ -1141,7 +1141,7 @@
     }
 
     function hideRoomSections() {
-      ['next', 'here', 'seat', 'vote', 'admin'].forEach((id) => { $(id).hidden = true; });
+      ['next', 'here', 'seat', 'vote', 'host'].forEach((id) => { $(id).hidden = true; });
     }
 
     // Each session has its own channel, so presence, rounds and votes stay inside it.
@@ -1161,14 +1161,14 @@
           if (round && votes.has(TAB)) sendVote();
         })
         .on('broadcast', { event: 'round' }, ({ payload }) => {
-          if (ch !== channel || payload.by !== session.admin_id) return; // only the admin runs rounds
+          if (ch !== channel || payload.by !== session.admin_id) return; // only the host runs rounds
           round = payload;
           // Voting just closed: send the card this tab picked.
           if (round.state === 'taken' && votes.has(TAB) && votes.get(TAB).round === round.id) sendVote();
           render();
         })
         .on('broadcast', { event: 'closed' }, ({ payload }) => {
-          // The admin closed the session: everyone goes back to the lobby.
+          // The host closed the session: everyone goes back to the lobby.
           if (ch !== channel || payload.by !== session.admin_id) return;
           leaveSession();
         })
@@ -1178,9 +1178,9 @@
           render();
         })
         .on('broadcast', { event: 'next' }, ({ payload }) => {
-          // Someone asked for the next vote. Only the admin tab running the rounds answers, and only
+          // Someone asked for the next vote. Only the host tab running the rounds answers, and only
           // if nothing changed since they asked (so two quick clicks start one vote, not two).
-          if (ch !== channel || !isAdmin() || !lockedKind()) return;
+          if (ch !== channel || !isHost() || !lockedKind()) return;
           const live = liveRound();
           if ((live && live.tab !== TAB) || payload.from !== (live ? live.id : null) || !betweenVotes(live)) return;
           startRound(lockedKind(), readKindSettings());
@@ -1210,14 +1210,14 @@
       saveTimer = setTimeout(saveRound, 3000);
     }
 
-    // The admin's tab runs the combo's first step: it closes voting once everyone here
+    // The host's tab runs the combo's first step: it closes voting once everyone here
     // has answered, then, once the answers have arrived, starts the next round.
     function advanceCombo() {
-      if (!round || !comboStep(round) || round.tab !== TAB || !isAdmin()) return;
+      if (!round || !comboStep(round) || round.tab !== TAB || !isHost()) return;
       if (round.state === 'voting') {
         const rows = resultRows(round);
         if (!rows.length || rows.some((r) => r.value === null)) return;
-        closeVoting(); // and carry on: the answers may all be here already (e.g. admin alone)
+        closeVoting(); // and carry on: the answers may all be here already (e.g. host alone)
       }
       const rows = resultRows(round);
       if (rows.some((r) => r.value === '…')) return; // answers still arriving
@@ -1226,9 +1226,9 @@
       startRound(COMBO, { ...round.settings, stage: sure ? 'Smaller than a 5?' : 'Planning Poker' });
     }
 
-    // The admin can fix the ticket URL while a vote runs: everyone's header updates and the round saves with it.
+    // The host can fix the ticket URL while a vote runs: everyone's header updates and the round saves with it.
     $('kind-settings').addEventListener('change', () => {
-      if (!round || round.state !== 'voting' || !isAdmin()) return;
+      if (!round || round.state !== 'voting' || !isHost()) return;
       const stage = round.settings && round.settings.stage; // the combo's second step keeps its kind
       round = { ...round, settings: { ...readKindSettings(), ...(stage ? { stage } : {}) } };
       sendRound();
@@ -1256,7 +1256,7 @@
       $('room-title').textContent = s.title;
       $('you').hidden = view;
       $('leave').textContent = view ? 'Back' : 'Leave';
-      document.querySelector('.settings').hidden = view || !isAdmin();
+      document.querySelector('.settings').hidden = view || !isHost();
       if (lockedKind()) {
         $('vote-type').value = lockedKind();
         renderKindSettings();
