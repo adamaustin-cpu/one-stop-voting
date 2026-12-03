@@ -107,14 +107,15 @@
       padding: 2.5rem 2rem 3rem;
     }
     #lobby > header { grid-area: head; }
-    #you-card { grid-area: you; align-self: end; gap: 0.375rem; padding: 0; background: none; border: 0; box-shadow: none; }
-    .name-row { display: flex; gap: 0.5rem; margin-top: 0.375rem; }
+    /* Same height saved or editing, so nothing moves when switching. */
+    #you-card { grid-area: you; align-self: end; height: 2.5rem; padding: 0; background: none; border: 0; box-shadow: none; }
+    .name-row { display: flex; gap: 0.5rem; }
     .name-row input { margin-top: 0; }
     .name-row button { flex: none; }
-    #name-view { display: none; margin: 0; font-size: 0.875rem; color: var(--muted); }
+    #name-view { display: none; align-items: center; gap: 0.25rem; height: 100%; margin: 0; font-size: 0.875rem; color: var(--muted); }
     #name-view b { color: var(--ink); }
-    #you-card.saved > * { display: none; }
-    #you-card.saved > #name-view { display: block; }
+    #you-card.saved .name-row { display: none; }
+    #you-card.saved #name-view { display: flex; }
     .link { height: auto; padding: 0; font-size: inherit; color: var(--blue); background: none; border: 0; box-shadow: none; }
     .link:hover { background: none; text-decoration: underline; }
     #new-session { grid-area: new; }
@@ -502,12 +503,10 @@
       <p>One place for every team vote.</p>
     </header>
     <div id="you-card" class="card">
-      <label for="name">Your name</label>
       <div class="name-row">
-        <input id="name" name="name" type="text" autocomplete="nickname" maxlength="30" required>
+        <input id="name" name="name" type="text" autocomplete="nickname" maxlength="30" placeholder="Your name" aria-label="Your name" required>
         <button id="name-save" type="button" class="ghost">Save</button>
       </div>
-      <p class="hint">Needed to start or join a session. We'll remember it on this device.</p>
       <p id="name-view">Voting as <b id="name-text"></b> · <button id="name-edit" type="button" class="link">Change name</button></p>
     </div>
     <form id="new-session" class="card">
