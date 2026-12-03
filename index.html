@@ -137,6 +137,7 @@
     }
     #people .who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     #people .check { flex: none; display: flex; color: #15803d; }
+    #people .icon { flex: none; line-height: 1; }
 
     /* Vote history */
     #history { padding: 0 1.5rem 1.5rem; }
@@ -205,8 +206,9 @@
       display: flex;
       align-items: center;
       gap: 0.75rem;
-      height: 3.25rem;
-      padding: 0 1rem;
+      height: auto;
+      min-height: 3.25rem;
+      padding: 0.5rem 1rem;
       text-align: left;
       font-weight: 500;
       color: #18181b;
@@ -222,6 +224,7 @@
       border: 2px solid #a1a1aa;
       border-radius: 50%;
     }
+    #ballot .question { margin: 0 0 0.75rem; font-weight: 600; }
     #answers button:hover { background: #fff; border-color: #a5b4fc; }
     #answers button[aria-checked="true"] { background: #eef2ff; border-color: #4f46e5; }
     #answers button[aria-checked="true"]::before { border: 5px solid #4f46e5; }
@@ -501,8 +504,9 @@
 
     const CHECK = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L19 7"/></svg>';
 
-    // voters: names who have voted in the open round, or null when no round is open.
-    function renderHere(names, me, voters) {
+    // voters: name -> vote in the open round, or null when no round is open.
+    // icon: the kind's liveIcon when picks are public, shown in place of the check.
+    function renderHere(names, me, voters, icon) {
       const others = names.filter((n) => n !== me).sort((a, b) => a.localeCompare(b));
       const list = [me, ...others];
       $('here-count').textContent = 'Here now · ' + list.length +
@@ -517,7 +521,13 @@
         who.className = 'who';
         who.textContent = n;
         li.append(badge, who);
-        if (voters && voters.has(n)) {
+        const value = voters && voters.has(n) ? voters.get(n).value : null;
+        if (icon && value !== null) {
+          const mark = el('span', 'icon', icon(value));
+          mark.setAttribute('role', 'img');
+          mark.setAttribute('aria-label', value);
+          li.append(mark);
+        } else if (voters && voters.has(n)) {
           const check = document.createElement('span');
           check.className = 'check';
           check.setAttribute('role', 'img');
@@ -565,6 +575,8 @@
     //                             value null = no vote, '…' = vote still arriving
     //   celebrate(rows)           optional: true to throw confetti once voting closes
     //   defaultValue              optional: everyone's vote starts as this value
+    //   liveIcon(value)           optional: votes are public while voting, and "Here now"
+    //                             shows this icon next to each person's current pick
     //   summary(round)            { title, line } for the collapsed past vote; title may be a node
     //   details(round)            <li> nodes for the expanded past vote
     // A saved round is { kind, settings, votes: [{ name, value }], created_at }.
@@ -603,13 +615,13 @@
       return average(values.map((v) => SURE.get(v)).filter((n) => typeof n === 'number'));
     }
 
-    // A quiz-style ballot: one answer picked at a time.
-    function answerBallot(answers) {
+    // A quiz-style ballot: one answer picked at a time. `question` is shown above the answers.
+    function answerBallot(answers, question) {
       return (box, choose) => {
         const list = el('div');
         list.id = 'answers';
         list.setAttribute('role', 'radiogroup');
-        list.setAttribute('aria-label', 'Smaller than a 5?');
+        list.setAttribute('aria-label', question || 'Smaller than a 5?');
         list.append(...answers.map((v) => {
           const b = el('button', '', v);
           b.type = 'button';
@@ -621,7 +633,7 @@
           });
           return b;
         }));
-        box.replaceChildren(list);
+        box.replaceChildren(...(question ? [el('p', 'question', question)] : []), list);
       };
     }
 
@@ -635,6 +647,22 @@
       if (v === null) return Infinity; // no vote last
       if (v === '…') return 1e7;
       return ANSWERS.indexOf(v);
+    }
+
+    // "Triage refinement" answers, in order. Each starts with its icon.
+    const TRIAGE = ['🟢 For sure it fits', '🟡 It probably fits', "🔴 For sure it doesn't fit", '❓ I have a question that affects my vote'];
+    const triageIcon = (v) => v.split(' ')[0];
+    const triageRank = (v) => (v === null ? Infinity : v === '…' ? 1e7 : TRIAGE.indexOf(v));
+
+    // Votes grouped by answer, in answer order: [[value, names], …]
+    function groupVotes(votes, rank) {
+      const groups = new Map();
+      votes.forEach((v) => {
+        if (v.value === null) return;
+        if (!groups.has(v.value)) groups.set(v.value, []);
+        groups.get(v.value).push(v.name);
+      });
+      return [...groups].sort((a, b) => rank(a[0]) - rank(b[0]));
     }
 
     const KINDS = {
@@ -744,6 +772,53 @@
           });
           if (!groups.size) return [el('li', 'none', 'No votes')];
           return [...groups].sort((a, b) => sureRank(a[0]) - sureRank(b[0])).map(([value, names]) => {
+            const li = el('li', 'group');
+            li.append(el('b', '', value), el('span', '', names.sort((a, b) => a.localeCompare(b)).join(', ')));
+            return li;
+          });
+        },
+      },
+
+      // Pre-refinement check: how sure is everyone the ticket fits in one sprint?
+      // Picks are public while voting, so the team sees where everyone stands.
+      'Triage refinement': {
+        settings: [TICKET],
+        header: ticketHeader,
+        prompt: 'Pick an answer',
+        defaultValue: TRIAGE[1],
+        liveIcon: triageIcon,
+        buildBallot: answerBallot(TRIAGE, 'Confidence the ticket fits in a single sprint'),
+        showPick: showAnswer,
+        results(rows) {
+          rows = [...rows].sort((a, b) => triageRank(a.value) - triageRank(b.value) || a.name.localeCompare(b.name));
+          const count = el('h3', '', 'Votes · ' + rows.filter((r) => r.value !== null).length + ' of ' + rows.length);
+          count.id = 'votes-count';
+          const list = el('ul');
+          list.id = 'votes';
+          list.append(...rows.map((r) => {
+            const li = el('li');
+            li.append(el('span', 'who', r.name),
+              el('span', r.value === null ? 'none' : 'card answer', r.value === null ? 'No vote' : r.value));
+            return li;
+          }));
+          return [count, list];
+        },
+        summary(r) {
+          const groups = groupVotes(r.votes, triageRank);
+          const voted = groups.reduce((n, [, names]) => n + names.length, 0);
+          const most = Math.max(0, ...groups.map(([, names]) => names.length));
+          const top = groups.filter(([, names]) => names.length === most).map(([value]) => value);
+          const ticket = r.settings && r.settings.ticket;
+          return {
+            title: ticket ? urlLink(ticket) : kindName(r),
+            line: !voted ? 'No votes' :
+              (top.length === 1 ? 'Top vote: ' + top[0] : 'Tie: ' + top.map(triageIcon).join(' ')) + ' · ' + voted + ' voted',
+          };
+        },
+        details(r) {
+          const groups = groupVotes(r.votes, triageRank);
+          if (!groups.length) return [el('li', 'none', 'No votes')];
+          return groups.map(([value, names]) => {
             const li = el('li', 'group');
             li.append(el('b', '', value), el('span', '', names.sort((a, b) => a.localeCompare(b)).join(', ')));
             return li;
@@ -927,7 +1002,7 @@
       if (!round) return;
       const mine = pick && pick.round === round.id ? pick.value : null;
       const msg = { tab: TAB, name: me, round: round.id, voted: mine !== null,
-        value: round.state === 'taken' ? mine : null };
+        value: round.state === 'taken' || kindFor(round).liveIcon ? mine : null };
       votes.set(TAB, msg);
       send('vote', msg);
     }
@@ -982,7 +1057,8 @@
       // The admin's tab starts it, so the button only shows while the admin is here.
       $('next').hidden = admin || !lockedKind() || !adminMeta || !betweenVotes(live);
       nextFrom = live ? live.id : null;
-      renderHere(names, me, live && live.state === 'voting' ? new Set(votesByName(live).keys()) : null);
+      const open = live && live.state === 'voting';
+      renderHere(names, me, open ? votesByName(live) : null, open ? kindFor(live).liveIcon : null);
       renderSeat(admin, adminMeta);
       renderVote(live, admin, adminMeta);
     }
@@ -1010,7 +1086,7 @@
         kind.showPick($('ballot'), mine);
         const closer = admin ? 'you close' : (adminMeta ? adminMeta.name : session.admin_name) + ' closes';
         $('pick-hint').textContent = mine === null
-          ? kind.prompt + '. Nobody sees it until ' + closer + ' voting.'
+          ? kind.prompt + (kind.liveIcon ? '. Everyone sees your pick as you make it.' : '. Nobody sees it until ' + closer + ' voting.')
           : 'Your vote: ' + mine + '. You can change it until ' + closer + ' voting.';
         return;
       }
