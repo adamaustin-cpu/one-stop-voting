@@ -370,6 +370,12 @@
       box-shadow: 5px 5px 0 var(--ink);
     }
     #votes.tiles .none { display: grid; place-items: center; font-size: 0.875rem; border: 2px dashed #9ca3af; box-shadow: none; }
+    #votes.tiles .tag { padding: 0.125rem 0.625rem; font-size: 0.8125rem; font-weight: 700; background: var(--yellow); border: 2px solid var(--ink); border-radius: 999px; }
+    .poker-summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.5rem 1.75rem; margin: 0.5rem 0 1.5rem; }
+    .poker-summary p { margin: 0; }
+    .poker-summary .avg b { font-size: 4rem; line-height: 1; }
+    .poker-summary .avg span { font-size: 1.125rem; font-weight: 500; color: var(--muted); }
+    .poker-summary .range { font-size: 1.125rem; font-weight: 700; }
     #votes.tiles li:nth-child(4n+1) .card { transform: rotate(-2deg); }
     #votes.tiles li:nth-child(4n+2) .card { transform: rotate(1.5deg); }
     #votes.tiles li:nth-child(4n+3) .card { transform: rotate(-1deg); }
@@ -856,15 +862,33 @@
           rows = [...rows].sort((a, b) => pokerRank(a.value) - pokerRank(b.value) || a.name.localeCompare(b.name));
           const count = el('h3', '', 'Votes · ' + rows.filter((r) => r.value !== null).length + ' of ' + rows.length);
           count.id = 'votes-count';
+          // Average and range of the numbers voted. The lowest and highest votes get a tag,
+          // so the team knows who to hear from first. '?' and votes still arriving don't count.
+          const numberOf = (v) => (v === null || v === '?' || v === '…' ? null : Number(v));
+          const nums = rows.map((r) => numberOf(r.value)).filter((n) => n !== null);
+          const low = Math.min(...nums);
+          const high = Math.max(...nums);
+          const spread = nums.length > 0 && low !== high;
+          const summary = el('div', 'poker-summary');
+          if (nums.length) {
+            const avg = el('p', 'avg');
+            avg.append(el('b', '', average(nums)), el('span', '', ' average'));
+            summary.append(avg);
+            if (spread) summary.append(el('p', 'range', 'Range ' + low + '–' + high));
+          }
           const list = el('ul', 'tiles'); // laid out as a spread of cards
           list.id = 'votes';
           list.append(...rows.map((r) => {
             const li = el('li');
+            const n = numberOf(r.value);
+            const tag = spread && n !== null && (n === low ? 'Lowest' : n === high ? 'Highest' : '');
+            // Tiles stack bottom-up, so the tag comes first to show under the name.
+            if (tag) li.append(el('span', 'tag', tag));
             li.append(el('span', 'who', r.name),
               el('span', r.value === null ? 'none' : 'card', r.value === null ? 'No vote' : r.value));
             return li;
           }));
-          return [count, list];
+          return nums.length ? [summary, count, list] : [count, list];
         },
         // Everyone who voted picked the same number (at least two votes, all arrived).
         celebrate(rows) {
