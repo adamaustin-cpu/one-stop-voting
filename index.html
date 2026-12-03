@@ -1366,7 +1366,7 @@
 
     $('setup-next').addEventListener('click', () => {
       setupFor = round && round.id;
-      render();
+      renderHost(true); // only the host panel changes: redrawing the votes would replay their animation
       const first = $('host-setup').querySelector('input, select:not(:disabled)');
       if (first) first.focus();
     });
