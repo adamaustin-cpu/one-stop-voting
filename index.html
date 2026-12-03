@@ -100,6 +100,20 @@
     }
     #lobby > header { grid-area: head; }
     #you-card { grid-area: you; align-self: end; gap: 0.5rem; padding: 0; background: none; border: 0; }
+    #name-field { display: flex; flex-direction: column; gap: 0.5rem; }
+    #name-set { margin: 0; font-size: 1rem; color: var(--muted); }
+    #name-set b { color: var(--ink); }
+    button.link {
+      height: auto;
+      margin: -0.75rem 0;
+      padding: 0.75rem 0.25rem;
+      color: var(--blue);
+      text-decoration: underline;
+      background: none;
+      border: 0;
+      box-shadow: none;
+    }
+    button.link:hover, button.link:active { transform: none; box-shadow: none; }
     #new-session { grid-area: new; }
     #open-card { grid-area: open; }
     #closed-card { grid-area: closed; }
@@ -426,10 +440,13 @@
       <p>One place for every team vote.</p>
     </header>
     <div id="you-card" class="card">
-      <label>Your name
-        <input id="name" name="name" type="text" autocomplete="nickname" maxlength="30" required>
-      </label>
-      <p class="hint">Needed to start or join a session. We'll remember it on this device.</p>
+      <p id="name-set" hidden>Voting as <b id="name-shown"></b> · <button id="change-name" class="link" type="button">Change</button></p>
+      <div id="name-field">
+        <label>Your name
+          <input id="name" name="name" type="text" autocomplete="nickname" maxlength="30" required>
+        </label>
+        <p class="hint">Needed to start or join a session. We'll remember it on this device.</p>
+      </div>
     </div>
     <form id="new-session" class="card">
       <h2>New voting session</h2>
@@ -593,11 +610,31 @@
       renderSessions();
     }
 
+    // Once a name is saved, the lobby just says who you're voting as. Change opens the field.
+    function renderName() {
+      const name = $('name').value.trim();
+      $('name-shown').textContent = name;
+      $('name-set').hidden = !name;
+      $('name-field').hidden = Boolean(name);
+    }
+
+    function showNameField() {
+      $('name-set').hidden = true;
+      $('name-field').hidden = false;
+    }
+
+    $('change-name').addEventListener('click', () => {
+      showNameField();
+      $('name').focus();
+      $('name').select();
+    });
+
     function requireName() {
       const input = $('name');
       const name = input.value.trim();
       if (!name) {
         input.value = '';
+        showNameField();
         input.reportValidity();
         return '';
       }
@@ -1524,6 +1561,7 @@
       metas = [];
       $('room').hidden = true;
       $('lobby').hidden = false;
+      renderName();
       loadSessions();
     }
 
@@ -1569,6 +1607,7 @@
     setInterval(() => { if (!$('lobby').hidden) renderSessions(); }, 60 * 1000);
 
     $('name').value = load('osv-name');
+    renderName();
     $('lobby').hidden = false;
     loadSessions().then(openFromUrl);
   </script>
