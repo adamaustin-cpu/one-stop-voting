@@ -329,7 +329,7 @@
     }
 
     /* Quiz questions: the standard answer list for every other kind of vote */
-    #ballot .question { margin: 0 0 0.875rem; font-size: 1rem; font-weight: 600; }
+    #ballot .question, #results .question { margin: 0 0 0.875rem; font-size: 1rem; font-weight: 600; }
     #answers { display: flex; flex-direction: column; gap: 0.625rem; max-width: 36rem; }
     #answers button {
       display: flex;
@@ -443,6 +443,18 @@
     .host-settings { display: flex; flex-direction: column; gap: 0.875rem; }
     #tally:not([hidden]) ~ .host-settings { padding-top: 1.25rem; border-top: 1px solid var(--divider); }
     #kind-settings { display: flex; flex-direction: column; gap: 0.875rem; }
+    /* Poll options the host types in: one row per option */
+    .list-field { display: flex; flex-direction: column; gap: 0.5rem; }
+    .list-field > span { font-size: 0.8125rem; font-weight: 600; color: var(--label); }
+    .list-row { display: flex; gap: 0.5rem; }
+    .list-row input { margin-top: 0; }
+    .list-row button { padding: 0 0.875rem; }
+    .list-field > button { align-self: flex-start; }
+    #votes.poll li { flex-direction: column; align-items: flex-start; justify-content: center; gap: 0.125rem; }
+    #votes.poll .who { white-space: normal; overflow-wrap: anywhere; font-weight: 600; }
+    #votes.poll .names { font-size: 0.875rem; color: var(--muted); }
+    #rounds ul li.poll { flex-direction: column; gap: 0.125rem; }
+    #rounds ul li.poll b { overflow-wrap: anywhere; }
     #round-status { margin: 0; font-size: 0.8125rem; line-height: 1.45; color: var(--muted); }
 
     @media (max-width: 48rem) {
@@ -768,11 +780,17 @@
     //                 [{ key, label, optional, placeholder }]. The round carries them
     //                 as `settings` ({ key: text }, blanks left out) and they are saved with it.
     //   header(settings)          node shown under the vote title, or null
-    //   buildBallot(box, choose)  build the voting UI in `box`; call choose(value) when
-    //                             someone votes (choosing the same value again un-votes)
+    //   settings fields can also be lists: { key, label, list: true, min, max } gives the
+    //                 host one text box per item and carries [{ id, text }] (blanks left out)
+    //   freestyleOnly             optional: not offered as a session type in the lobby
+    //   buildBallot(box, choose, settings)  build the voting UI in `box`; call choose(value) when
+    //                             someone votes (choosing the same value again un-votes).
+    //                             Rebuilt when the host edits the settings mid-vote.
+    //   valid(value, settings)    optional: false once a pick no longer exists (it's dropped)
+    //   label(value, settings)    optional: how a value reads, when it isn't the value itself
     //   showPick(box, value)      mark this person's current value (null = none)
     //   prompt                    hint before voting, e.g. 'Pick a card'
-    //   results(rows)             nodes shown once voting closes. rows: [{ name, value }],
+    //   results(rows, settings)   nodes shown once voting closes. rows: [{ name, value }],
     //                             value null = no vote, '…' = vote still arriving
     //   celebrate(rows)           optional: true to throw confetti once voting closes
     //   defaultValue              optional: everyone's vote starts as this value
@@ -883,6 +901,16 @@
         groups.get(v.value).push(v.name);
       });
       return [...groups].sort((a, b) => rank(a[0]) - rank(b[0]));
+    }
+
+    const pollOptions = (settings) => (settings && settings.options) || [];
+
+    // Every option in order, with who picked it: [{ text, names }]
+    function pollGroups(votes, settings) {
+      return pollOptions(settings).map((o) => ({
+        text: o.text,
+        names: votes.filter((v) => v.value === o.id).map((v) => v.name).sort((a, b) => a.localeCompare(b)),
+      }));
     }
 
     const KINDS = {
@@ -1049,6 +1077,69 @@
         },
       },
 
+      // Ad-hoc question with options the host types in, e.g. during a retro. The host
+      // can add, edit and remove options while the vote runs. Results show who picked what.
+      'Poll': {
+        freestyleOnly: true,
+        settings: [
+          { key: 'question', label: 'Question', placeholder: 'e.g. What should we try next sprint?' },
+          { key: 'options', label: 'Options', list: true, min: 2, max: 10 },
+        ],
+        header: () => null,
+        prompt: 'Pick an option',
+        buildBallot(box, choose, settings) {
+          const list = el('div');
+          list.id = 'answers';
+          list.setAttribute('role', 'radiogroup');
+          list.setAttribute('aria-label', 'Options');
+          list.append(...pollOptions(settings).map((o) => {
+            const b = el('button', '', o.text);
+            b.type = 'button';
+            b.dataset.value = o.id;
+            b.setAttribute('role', 'radio');
+            b.addEventListener('click', () => choose(o.id));
+            return b;
+          }));
+          box.replaceChildren(el('p', 'question', settings.question), list);
+        },
+        showPick: showAnswer,
+        valid: (v, settings) => pollOptions(settings).some((o) => o.id === v),
+        label: (v, settings) => (pollOptions(settings).find((o) => o.id === v) || { text: v }).text,
+        results(rows, settings) {
+          const groups = pollGroups(rows, settings);
+          const voted = groups.reduce((n, g) => n + g.names.length, 0);
+          const count = el('h3', '', 'Votes · ' + voted + ' of ' + rows.length);
+          count.id = 'votes-count';
+          const list = el('ul', 'poll');
+          list.id = 'votes';
+          list.append(...groups.map((g) => {
+            const li = el('li');
+            li.append(el('span', 'who', g.text + ' · ' + g.names.length),
+              el('span', g.names.length ? 'names' : 'none', g.names.length ? g.names.join(', ') : 'No votes'));
+            return li;
+          }));
+          return [el('p', 'question', settings.question), count, list];
+        },
+        summary(r) {
+          const groups = pollGroups(r.votes, r.settings);
+          const voted = groups.reduce((n, g) => n + g.names.length, 0);
+          const most = Math.max(0, ...groups.map((g) => g.names.length));
+          const top = groups.filter((g) => g.names.length === most).map((g) => g.text);
+          return {
+            title: r.settings.question || 'Poll',
+            outcome: !voted ? null : top.length === 1 ? outcome('Top vote', top[0]) : outcome('Tie', top.join(', ')),
+            line: !voted ? 'No votes' : voted + ' voted',
+          };
+        },
+        details(r) {
+          return pollGroups(r.votes, r.settings).map((g) => {
+            const li = el('li', 'group poll');
+            li.append(el('b', '', g.text), el('span', g.names.length ? '' : 'none', g.names.length ? g.names.join(', ') : 'No votes'));
+            return li;
+          });
+        },
+      },
+
       // Two steps in one: first everyone answers "Smaller than a 5?" with a yes/not sure.
       // Once all votes are in, the host's tab moves the room on by itself: to a round of
       // "Smaller than a 5?" if everyone was sure, otherwise to Planning Poker. The second
@@ -1084,31 +1175,84 @@
     // Host panel: one menu option per kind, and the chosen kind's settings fields.
     $('vote-type').append(...Object.keys(KINDS).map((k) => el('option', '', k)));
     // Session type in the lobby: Freestyle, or one kind locked for the whole session.
-    $('session-type').append(...Object.keys(KINDS).map((k) => el('option', '', k)));
+    $('session-type').append(...Object.keys(KINDS).filter((k) => !KINDS[k].freestyleOnly).map((k) => el('option', '', k)));
 
     // The kind a session is locked to, or '' for Freestyle (the host picks each round).
     const lockedKind = () => (session && KINDS[session.kind] ? session.kind : '');
 
     function renderKindSettings() {
       $('kind-settings').replaceChildren(...kindOf($('vote-type').value).settings.map((f) => {
+        if (f.list) return listField(f);
         const label = el('label', '', f.label);
         if (f.optional) label.append(' ', el('span', 'optional', '(optional)'));
         const input = el('input');
         input.type = 'text';
         input.dataset.key = f.key;
+        input.required = !f.optional;
         input.placeholder = f.placeholder || '';
         label.append(input);
         return label;
       }));
     }
 
+    // A list setting: one text box per item (at least `min`, at most `max`), each with a remove button.
+    function listField(f) {
+      const box = el('div', 'list-field');
+      box.dataset.key = f.key;
+      const rows = el('div');
+      rows.className = 'list-field';
+      const add = el('button', 'ghost', 'Add option');
+      add.type = 'button';
+      const update = () => {
+        const n = rows.children.length;
+        add.hidden = n >= f.max;
+        [...rows.children].forEach((row, i) => {
+          row.querySelector('input').required = i < f.min;
+          row.querySelector('button').disabled = n <= f.min;
+        });
+      };
+      const addRow = () => {
+        const row = el('div', 'list-row');
+        const input = el('input');
+        input.type = 'text';
+        input.maxLength = 80;
+        input.dataset.id = crypto.randomUUID().slice(0, 8);
+        input.setAttribute('aria-label', 'Option ' + (rows.children.length + 1));
+        const remove = el('button', 'ghost', '×');
+        remove.type = 'button';
+        remove.setAttribute('aria-label', 'Remove option');
+        remove.addEventListener('click', () => {
+          row.remove();
+          update();
+          box.dispatchEvent(new Event('change', { bubbles: true })); // update a running vote
+        });
+        row.append(input, remove);
+        rows.append(row);
+        update();
+        return input;
+      };
+      add.addEventListener('click', () => addRow().focus());
+      for (let i = 0; i < f.min; i++) addRow();
+      box.append(el('span', '', f.label), rows, add);
+      return box;
+    }
+
     function readKindSettings() {
       const settings = {};
-      $('kind-settings').querySelectorAll('input').forEach((i) => {
+      $('kind-settings').querySelectorAll('input[data-key]').forEach((i) => {
         if (i.value.trim()) settings[i.dataset.key] = i.value.trim();
+      });
+      $('kind-settings').querySelectorAll('div[data-key]').forEach((box) => {
+        const items = [...box.querySelectorAll('input')].filter((i) => i.value.trim())
+          .map((i) => ({ id: i.dataset.id, text: i.value.trim() }));
+        if (items.length) settings[box.dataset.key] = items;
       });
       return settings;
     }
+
+    // True when a required setting is blank, or a list has fewer items than the kind needs.
+    const incomplete = (kind, settings) => kind.settings.some((f) =>
+      (f.min ? (settings[f.key] || []).length < f.min : !f.optional && !settings[f.key]));
 
     $('vote-type').addEventListener('change', renderKindSettings);
     renderKindSettings();
@@ -1277,6 +1421,12 @@
         pick = { round: live.id, value: preset };
         sendVote();
       }
+      // The host removed the option this tab picked: the vote goes with it.
+      const valid = live && live.state === 'voting' && kindFor(live).valid;
+      if (valid && pick && pick.round === live.id && !valid(pick.value, live.settings || {})) {
+        pick = null;
+        sendVote();
+      }
       // In a locked session anyone can start the next vote, since its kind is already known.
       // The host's tab starts it, so the button only shows while the host is here.
       $('next').hidden = host || !lockedKind() || !hostMeta || !betweenVotes(live);
@@ -1289,6 +1439,7 @@
     }
 
     let ballotKind = null; // kind whose ballot is built in #ballot
+    let ballotSettings = ''; // and the settings it was built with
 
     function renderVote(live, host) {
       $('vote').hidden = !live;
@@ -1303,20 +1454,22 @@
       $('voting').hidden = !open;
       $('results').hidden = open;
       if (open) {
-        if (ballotKind !== kind) {
-          kind.buildBallot($('ballot'), choose);
+        const settings = JSON.stringify(live.settings || {});
+        if (ballotKind !== kind || ballotSettings !== settings) {
+          kind.buildBallot($('ballot'), choose, live.settings || {});
           ballotKind = kind;
+          ballotSettings = settings;
         }
         const mine = pick && pick.round === live.id ? pick.value : null;
         kind.showPick($('ballot'), mine);
         const closer = host ? 'you close' : 'the host closes';
         $('pick-hint').textContent = mine === null
           ? kind.prompt + (kind.liveIcon ? '. Everyone sees your pick as you make it.' : '. Nobody sees it until ' + closer + ' voting.')
-          : 'Your vote: ' + mine + '. You can change it until ' + closer + ' voting.';
+          : 'Your vote: ' + (kind.label ? kind.label(mine, live.settings || {}) : mine) + '. You can change it until ' + closer + ' voting.';
         return;
       }
       const rows = resultRows(live).map((r) => (r.name === me ? { ...r, name: r.name + ' (you)' } : r));
-      $('results').replaceChildren(...kind.results(rows));
+      $('results').replaceChildren(...kind.results(rows, live.settings || {}));
       if (kind.celebrate && celebrated !== live.id && kind.celebrate(rows)) {
         celebrated = live.id;
         confetti();
@@ -1453,17 +1606,26 @@
       startRound(COMBO, { ...round.settings, stage: sure ? 'Smaller than a 5?' : 'Planning Poker' });
     }
 
-    // The host can fix the ticket URL while a vote runs: everyone's header updates and the round saves with it.
+    // The host can fix the ticket URL or a poll's question and options while a vote runs: everyone's vote
+    // updates and the round saves with it.
     $('kind-settings').addEventListener('change', () => {
       if (!round || round.state !== 'voting' || !isHost()) return;
+      const settings = readKindSettings();
+      if (incomplete(kindOf(round.kind), settings)) return; // keep the last good question and options
       const stage = round.settings && round.settings.stage; // the combo's second step keeps its kind
-      round = { ...round, settings: { ...readKindSettings(), ...(stage ? { stage } : {}) } };
+      round = { ...round, settings: { ...settings, ...(stage ? { stage } : {}) } };
       sendRound();
       render();
     });
 
     $('start-round').addEventListener('click', () => {
-      startRound($('vote-type').value, readKindSettings());
+      const settings = readKindSettings();
+      if (incomplete(kindOf($('vote-type').value), settings)) {
+        const empty = $('kind-settings').querySelector('input:invalid');
+        if (empty) empty.reportValidity();
+        return;
+      }
+      startRound($('vote-type').value, settings);
       render();
     });
 
