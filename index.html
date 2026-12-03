@@ -594,6 +594,34 @@
       return average(values.map((v) => SURE.get(v)).filter((n) => typeof n === 'number'));
     }
 
+    // A quiz-style ballot: one answer picked at a time.
+    function answerBallot(answers) {
+      return (box, choose) => {
+        const list = el('div');
+        list.id = 'answers';
+        list.setAttribute('role', 'radiogroup');
+        list.setAttribute('aria-label', 'Smaller than a 5?');
+        list.append(...answers.map((v) => {
+          const b = el('button', '', v);
+          b.type = 'button';
+          b.dataset.value = v;
+          b.setAttribute('role', 'radio');
+          // Like a quiz: picking the chosen answer again keeps it (no un-voting).
+          b.addEventListener('click', () => {
+            if (b.getAttribute('aria-checked') !== 'true') choose(v);
+          });
+          return b;
+        }));
+        box.replaceChildren(list);
+      };
+    }
+
+    function showAnswer(box, value) {
+      box.querySelectorAll('button').forEach((b) => {
+        b.setAttribute('aria-checked', String(b.dataset.value === value));
+      });
+    }
+
     function sureRank(v) {
       if (v === null) return Infinity; // no vote last
       if (v === '…') return 1e7;
@@ -647,7 +675,7 @@
           const avg = average(voted.filter((v) => v.value !== '?').map((v) => Number(v.value)));
           const ticket = r.settings && r.settings.ticket;
           return {
-            title: ticket ? urlLink(ticket) : 'Planning Poker',
+            title: ticket ? urlLink(ticket) : kindName(r),
             line: 'Average ' + avg + ' · ' + voted.length + ' voted',
           };
         },
@@ -672,29 +700,8 @@
         header: ticketHeader,
         prompt: 'Pick an answer',
         defaultValue: "I'm not sure",
-        buildBallot(box, choose) {
-          const list = el('div');
-          list.id = 'answers';
-          list.setAttribute('role', 'radiogroup');
-          list.setAttribute('aria-label', 'Smaller than a 5?');
-          list.append(...ANSWERS.map((v) => {
-            const b = el('button', '', v);
-            b.type = 'button';
-            b.dataset.value = v;
-            b.setAttribute('role', 'radio');
-            // Like a quiz: picking the chosen answer again keeps it (no un-voting).
-            b.addEventListener('click', () => {
-              if (b.getAttribute('aria-checked') !== 'true') choose(v);
-            });
-            return b;
-          }));
-          box.replaceChildren(list);
-        },
-        showPick(box, value) {
-          box.querySelectorAll('button').forEach((b) => {
-            b.setAttribute('aria-checked', String(b.dataset.value === value));
-          });
-        },
+        buildBallot: answerBallot(ANSWERS),
+        showPick: showAnswer,
         results(rows) {
           rows = [...rows].sort((a, b) => sureRank(a.value) - sureRank(b.value) || a.name.localeCompare(b.name));
           const voted = rows.filter((r) => r.value !== null);
@@ -715,7 +722,7 @@
           const voted = r.votes.filter((v) => v.value !== null);
           const ticket = r.settings && r.settings.ticket;
           return {
-            title: ticket ? urlLink(ticket) : 'Smaller than a 5?',
+            title: ticket ? urlLink(ticket) : kindName(r),
             line: 'Average ' + sureAverage(voted.map((v) => v.value)) + ' · ' + voted.length + ' voted',
           };
         },
@@ -734,10 +741,38 @@
           });
         },
       },
+
+      // Two steps in one: first everyone answers "Smaller than a 5?" with a yes/not sure.
+      // Once all votes are in, the admin's tab moves the room on by itself: to a round of
+      // "Smaller than a 5?" if everyone was sure, otherwise to Planning Poker. The second
+      // round runs as that kind (its name kept in settings.stage) under this title.
+      'Smaller/Planning Combo': {
+        settings: [TICKET],
+      },
+    };
+
+    const COMBO = 'Smaller/Planning Combo';
+    const LESS = 'For sure less than a 5';
+
+    // The combo's first step. Its votes only decide the next step, so they're never shown or saved.
+    const ASK = {
+      header: ticketHeader,
+      prompt: 'Pick an answer',
+      buildBallot: answerBallot(["I'm not sure", LESS]),
+      showPick: showAnswer,
+      results: () => [el('p', 'hint', 'Checking answers…')],
     };
 
     const DEFAULT_KIND = 'Planning Poker';
     const kindOf = (name) => KINDS[name] || KINDS[DEFAULT_KIND];
+    const kindName = (r) => (KINDS[r.kind] ? r.kind : DEFAULT_KIND);
+    const comboStep = (r) => r.kind === COMBO && !(r.settings && r.settings.stage);
+
+    // The kind that runs a live or saved round.
+    function kindFor(r) {
+      if (r.kind !== COMBO) return kindOf(r.kind);
+      return comboStep(r) ? ASK : KINDS[r.settings.stage];
+    }
 
     // Admin panel: one menu option per kind, and the chosen kind's settings fields.
     $('vote-type').append(...Object.keys(KINDS).map((k) => el('option', '', k)));
@@ -773,7 +808,7 @@
 
     function renderHistory() {
       $('rounds').replaceChildren(...history.map((r) => {
-        const kind = kindOf(r.kind);
+        const kind = kindFor(r);
         const { title, line } = kind.summary(r);
         const li = el('li');
         const details = el('details');
@@ -816,7 +851,7 @@
     async function saveRound() {
       clearTimeout(saveTimer);
       saveTimer = null;
-      if (!round || round.state !== 'taken' || saved === round.id || !isAdmin()) return;
+      if (!round || round.state !== 'taken' || saved === round.id || !isAdmin() || comboStep(round)) return;
       saved = round.id;
       const ch = channel;
       const votes = resultRows(round).map((r) => ({ name: r.name, value: r.value === '…' ? null : r.value }));
@@ -909,6 +944,7 @@
     }
 
     function render() {
+      advanceCombo();
       const names = presentNames();
       const admin = isAdmin();
       const adminMeta = metas.find((m) => m.id === session.admin_id) || null;
@@ -916,7 +952,7 @@
       const here = new Set(metas.map((m) => m.tab));
       const live = round && here.has(round.tab) ? round : null;
       // Kinds with a default answer vote it for you as soon as the round opens.
-      const preset = live && live.state === 'voting' && kindOf(live.kind).defaultValue;
+      const preset = live && live.state === 'voting' && kindFor(live).defaultValue;
       if (preset && !(pick && pick.round === live.id)) {
         pick = { round: live.id, value: preset };
         sendVote();
@@ -931,8 +967,8 @@
     function renderVote(live, admin, adminMeta) {
       $('vote').hidden = !live;
       if (!live) return;
-      const name = KINDS[live.kind] ? live.kind : DEFAULT_KIND;
-      const kind = KINDS[name];
+      const name = kindName(live);
+      const kind = kindFor(live);
       const open = live.state === 'voting';
       $('vote-title').textContent = open ? name : name + ' · voting closed';
       const header = kind.header(live.settings || {});
@@ -941,9 +977,9 @@
       $('voting').hidden = !open;
       $('results').hidden = open;
       if (open) {
-        if (ballotKind !== name) {
+        if (ballotKind !== kind) {
           kind.buildBallot($('ballot'), choose);
-          ballotKind = name;
+          ballotKind = kind;
         }
         const mine = pick && pick.round === live.id ? pick.value : null;
         kind.showPick($('ballot'), mine);
@@ -1052,20 +1088,44 @@
         });
     }
 
-    $('start-round').addEventListener('click', () => {
+    function startRound(kind, settings) {
       saveRound(); // if the last round wasn't saved yet
-      const kind = $('vote-type').value;
-      round = { id: Date.now(), state: 'voting', tab: TAB, by: DEVICE, kind, settings: readKindSettings() };
+      const id = round ? Math.max(Date.now(), round.id + 1) : Date.now();
+      round = { id, state: 'voting', tab: TAB, by: DEVICE, kind, settings };
       sendRound();
+    }
+
+    function closeVoting() {
+      round = { ...round, state: 'taken' };
+      sendRound();
+      if (votes.has(TAB) && votes.get(TAB).round === round.id) sendVote();
+      saveTimer = setTimeout(saveRound, 3000);
+    }
+
+    // The admin's tab runs the combo's first step: it closes voting once everyone here
+    // has answered, then, once the answers have arrived, starts the next round.
+    function advanceCombo() {
+      if (!round || !comboStep(round) || round.tab !== TAB || !isAdmin()) return;
+      if (round.state === 'voting') {
+        const rows = resultRows(round);
+        if (!rows.length || rows.some((r) => r.value === null)) return;
+        closeVoting(); // and carry on: the answers may all be here already (e.g. admin alone)
+      }
+      const rows = resultRows(round);
+      if (rows.some((r) => r.value === '…')) return; // answers still arriving
+      const answers = rows.map((r) => r.value).filter((v) => v !== null);
+      const sure = answers.length > 0 && answers.every((v) => v === LESS);
+      startRound(COMBO, { ...round.settings, stage: sure ? 'Smaller than a 5?' : 'Planning Poker' });
+    }
+
+    $('start-round').addEventListener('click', () => {
+      startRound($('vote-type').value, readKindSettings());
       render();
     });
 
     $('close-voting').addEventListener('click', () => {
-      round = { ...round, state: 'taken' };
-      sendRound();
-      if (votes.has(TAB) && votes.get(TAB).round === round.id) sendVote();
+      closeVoting();
       render();
-      saveTimer = setTimeout(saveRound, 3000);
     });
 
     function showRoom(s, view) {
