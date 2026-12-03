@@ -107,6 +107,8 @@
     .bar #close-session:hover { background: #b91c1c; }
 
     /* Here now */
+    #next { padding: 1.5rem 1.5rem 0; }
+    #next button { padding: 0 1.5rem; }
     #here { padding: 1.5rem; }
     #here h2 { margin: 0 0 0.75rem; font-size: 0.875rem; font-weight: 600; color: #52525b; }
     #people { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0; padding: 0; list-style: none; }
@@ -252,8 +254,8 @@
       border-left: 1px solid #e4e4e7;
     }
     #admin h2 { margin: 0; font-size: 1rem; }
-    #admin select:disabled { color: #52525b; background: #f4f4f5; cursor: not-allowed; }
-    #admin select {
+    select:disabled { color: #52525b; background: #f4f4f5; cursor: not-allowed; }
+    select {
       display: block;
       width: 100%;
       height: 3rem;
@@ -294,6 +296,9 @@
     <form id="new-session" class="card">
       <label>New voting session
         <input id="title" name="title" type="text" maxlength="60" placeholder="e.g. Sprint 42 planning" required>
+      </label>
+      <label>Session type
+        <select id="session-type"><option value="">Freestyle</option></select>
       </label>
       <button type="submit">Start session</button>
       <p id="create-error" class="hint" hidden>Couldn't start the session. Try again.</p>
@@ -338,6 +343,9 @@
             <p id="pick-hint"></p>
           </div>
           <div id="results"></div>
+        </section>
+        <section id="next" hidden>
+          <button id="next-vote" type="button">Next vote</button>
         </section>
         <section id="here" hidden>
           <h2 id="here-count"></h2>
@@ -461,10 +469,11 @@
         titleInput.reportValidity();
         return;
       }
+      const kind = $('session-type').value; // '' = Freestyle
       const button = e.target.querySelector('button');
       button.disabled = true;
       const { data, error } = client
-        ? await client.from('sessions').insert({ title, admin_id: DEVICE, admin_name: name }).select().single()
+        ? await client.from('sessions').insert({ title, admin_id: DEVICE, admin_name: name, ...(kind ? { kind } : {}) }).select().single()
         : { error: true };
       button.disabled = false;
       $('create-error').hidden = !error;
@@ -776,6 +785,11 @@
 
     // Admin panel: one menu option per kind, and the chosen kind's settings fields.
     $('vote-type').append(...Object.keys(KINDS).map((k) => el('option', '', k)));
+    // Session type in the lobby: Freestyle, or one kind locked for the whole session.
+    $('session-type').append(...Object.keys(KINDS).map((k) => el('option', '', k)));
+
+    // The kind a session is locked to, or '' for Freestyle (the admin picks each round).
+    const lockedKind = () => (session && KINDS[session.kind] ? session.kind : '');
 
     function renderKindSettings() {
       $('kind-settings').replaceChildren(...kindOf($('vote-type').value).settings.map((f) => {
@@ -880,7 +894,7 @@
         voting ? 'Round running. Votes stay hidden until you close voting.' :
         round ? 'Voting closed. Everyone sees the votes until you start a new round.' :
         'No round running.';
-      $('vote-type').disabled = voting; // no switching mid-vote
+      $('vote-type').disabled = voting || Boolean(lockedKind()); // no switching mid-vote or in a locked session
       $('kind-settings').querySelectorAll('input').forEach((i) => { i.disabled = voting; });
       $('start-round').hidden = voting;
       $('close-voting').hidden = !voting;
@@ -943,20 +957,31 @@
       });
     }
 
+    // A round only exists while the admin tab that started it is still here.
+    function liveRound() {
+      const here = new Set(metas.map((m) => m.tab));
+      return round && here.has(round.tab) ? round : null;
+    }
+
+    // Between votes (none running, or results showing) the next vote can start.
+    const betweenVotes = (live) => !live || (live.state === 'taken' && !comboStep(live));
+
     function render() {
       advanceCombo();
       const names = presentNames();
       const admin = isAdmin();
       const adminMeta = metas.find((m) => m.id === session.admin_id) || null;
-      // A round only exists while the admin tab that started it is still here.
-      const here = new Set(metas.map((m) => m.tab));
-      const live = round && here.has(round.tab) ? round : null;
+      const live = liveRound();
       // Kinds with a default answer vote it for you as soon as the round opens.
       const preset = live && live.state === 'voting' && kindFor(live).defaultValue;
       if (preset && !(pick && pick.round === live.id)) {
         pick = { round: live.id, value: preset };
         sendVote();
       }
+      // In a locked session anyone can start the next vote, since its kind is already known.
+      // The admin's tab starts it, so the button only shows while the admin is here.
+      $('next').hidden = admin || !lockedKind() || !adminMeta || !betweenVotes(live);
+      nextFrom = live ? live.id : null;
       renderHere(names, me, live && live.state === 'voting' ? new Set(votesByName(live).keys()) : null);
       renderSeat(admin, adminMeta);
       renderVote(live, admin, adminMeta);
@@ -1042,7 +1067,7 @@
     }
 
     function hideRoomSections() {
-      ['here', 'seat', 'vote', 'admin'].forEach((id) => { $(id).hidden = true; });
+      ['next', 'here', 'seat', 'vote', 'admin'].forEach((id) => { $(id).hidden = true; });
     }
 
     // Each session has its own channel, so presence, rounds and votes stay inside it.
@@ -1076,6 +1101,15 @@
         .on('broadcast', { event: 'vote' }, ({ payload }) => {
           if (ch !== channel) return;
           votes.set(payload.tab, payload);
+          render();
+        })
+        .on('broadcast', { event: 'next' }, ({ payload }) => {
+          // Someone asked for the next vote. Only the admin tab running the rounds answers, and only
+          // if nothing changed since they asked (so two quick clicks start one vote, not two).
+          if (ch !== channel || !isAdmin() || !lockedKind()) return;
+          const live = liveRound();
+          if ((live && live.tab !== TAB) || payload.from !== (live ? live.id : null) || !betweenVotes(live)) return;
+          startRound(lockedKind(), readKindSettings());
           render();
         })
         .on('broadcast', { event: 'history' }, () => {
@@ -1123,6 +1157,10 @@
       render();
     });
 
+    let nextFrom = null; // id of the round shown when the Next vote button was drawn
+
+    $('next-vote').addEventListener('click', () => send('next', { from: nextFrom }));
+
     $('close-voting').addEventListener('click', () => {
       closeVoting();
       render();
@@ -1136,6 +1174,10 @@
       $('you').hidden = view;
       $('leave').textContent = view ? 'Back' : 'Leave';
       document.querySelector('.settings').hidden = view || !isAdmin();
+      if (lockedKind()) {
+        $('vote-type').value = lockedKind();
+        renderKindSettings();
+      }
       showMenu(false);
       hideRoomSections();
       $('lobby').hidden = true;
