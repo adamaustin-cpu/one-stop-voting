@@ -195,6 +195,34 @@
       border-radius: 0.625rem;
     }
     #votes .none { flex: none; font-size: 0.875rem; color: #52525b; }
+    #votes .card.answer { font-size: 0.875rem; font-weight: 600; padding: 0 0.75rem; }
+
+    /* Smaller than a 5? (single-select answers, like a quiz) */
+    #answers { display: flex; flex-direction: column; gap: 0.5rem; max-width: 28rem; }
+    #answers button {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      height: 3.25rem;
+      padding: 0 1rem;
+      text-align: left;
+      font-weight: 500;
+      color: #18181b;
+      background: #fff;
+      border: 2px solid #e4e4e7;
+      border-radius: 0.75rem;
+    }
+    #answers button::before {
+      content: '';
+      flex: none;
+      width: 1.125rem;
+      height: 1.125rem;
+      border: 2px solid #a1a1aa;
+      border-radius: 50%;
+    }
+    #answers button:hover { background: #fff; border-color: #a5b4fc; }
+    #answers button[aria-checked="true"] { background: #eef2ff; border-color: #4f46e5; }
+    #answers button[aria-checked="true"]::before { border: 5px solid #4f46e5; }
 
     /* Admin seat + split screen */
     #room { min-height: 100vh; display: flex; flex-direction: column; }
@@ -523,6 +551,7 @@
     //   results(rows)             nodes shown once voting closes. rows: [{ name, value }],
     //                             value null = no vote, '…' = vote still arriving
     //   celebrate(rows)           optional: true to throw confetti once voting closes
+    //   defaultValue              optional: everyone's vote starts as this value
     //   summary(round)            { title, line } for the collapsed past vote; title may be a node
     //   details(round)            <li> nodes for the expanded past vote
     // A saved round is { kind, settings, votes: [{ name, value }], created_at }.
@@ -533,15 +562,44 @@
       return Number(v);
     }
 
+    // '–' when there are no numbers to average.
+    function average(nums) {
+      return nums.length ? String(Math.round(nums.reduce((a, b) => a + b, 0) / nums.length * 10) / 10) : '–';
+    }
+
+    const TICKET = { key: 'ticket', label: 'Ticket URL', optional: true, placeholder: 'https://…' };
+
+    function ticketHeader(settings) {
+      if (!settings.ticket) return null;
+      const p = el('span', '', 'Ticket: ');
+      p.append(urlLink(settings.ticket));
+      return p;
+    }
+
+    // "Smaller than a 5?" answers, in the order they're asked, with the planning poker
+    // amount each one counts as. '?' doesn't count toward the average.
+    const SURE = new Map([
+      ["I'm not sure", '?'],
+      ['For sure less than a 5', 3],
+      ['For sure a 2', 2],
+      ['For sure a 1', 1],
+    ]);
+    const ANSWERS = [...SURE.keys()];
+
+    function sureAverage(values) {
+      return average(values.map((v) => SURE.get(v)).filter((n) => typeof n === 'number'));
+    }
+
+    function sureRank(v) {
+      if (v === null) return Infinity; // no vote last
+      if (v === '…') return 1e7;
+      return ANSWERS.indexOf(v);
+    }
+
     const KINDS = {
       'Planning Poker': {
-        settings: [{ key: 'ticket', label: 'Ticket URL', optional: true, placeholder: 'https://…' }],
-        header(settings) {
-          if (!settings.ticket) return null;
-          const p = el('span', '', 'Ticket: ');
-          p.append(urlLink(settings.ticket));
-          return p;
-        },
+        settings: [TICKET],
+        header: ticketHeader,
         prompt: 'Pick a card',
         buildBallot(box, choose) {
           const cards = el('div');
@@ -582,8 +640,7 @@
         },
         summary(r) {
           const voted = r.votes.filter((v) => v.value !== null);
-          const nums = voted.filter((v) => v.value !== '?').map((v) => Number(v.value));
-          const avg = nums.length ? String(Math.round(nums.reduce((a, b) => a + b, 0) / nums.length * 10) / 10) : '–';
+          const avg = average(voted.filter((v) => v.value !== '?').map((v) => Number(v.value)));
           const ticket = r.settings && r.settings.ticket;
           return {
             title: ticket ? urlLink(ticket) : 'Planning Poker',
@@ -599,6 +656,74 @@
           });
           if (!groups.size) return [el('li', 'none', 'No votes')];
           return [...groups].sort((a, b) => pokerRank(a[0]) - pokerRank(b[0])).map(([value, names]) => {
+            const li = el('li', 'group');
+            li.append(el('b', '', value), el('span', '', names.sort((a, b) => a.localeCompare(b)).join(', ')));
+            return li;
+          });
+        },
+      },
+
+      'Smaller than a 5?': {
+        settings: [TICKET],
+        header: ticketHeader,
+        prompt: 'Pick an answer',
+        defaultValue: "I'm not sure",
+        buildBallot(box, choose) {
+          const list = el('div');
+          list.id = 'answers';
+          list.setAttribute('role', 'radiogroup');
+          list.setAttribute('aria-label', 'Smaller than a 5?');
+          list.append(...ANSWERS.map((v) => {
+            const b = el('button', '', v);
+            b.type = 'button';
+            b.dataset.value = v;
+            b.setAttribute('role', 'radio');
+            // Like a quiz: picking the chosen answer again keeps it (no un-voting).
+            b.addEventListener('click', () => {
+              if (b.getAttribute('aria-checked') !== 'true') choose(v);
+            });
+            return b;
+          }));
+          box.replaceChildren(list);
+        },
+        showPick(box, value) {
+          box.querySelectorAll('button').forEach((b) => {
+            b.setAttribute('aria-checked', String(b.dataset.value === value));
+          });
+        },
+        results(rows) {
+          rows = [...rows].sort((a, b) => sureRank(a.value) - sureRank(b.value) || a.name.localeCompare(b.name));
+          const voted = rows.filter((r) => r.value !== null);
+          const count = el('h3', '', 'Votes · ' + voted.length + ' of ' + rows.length +
+            ' · Average ' + sureAverage(voted.map((r) => r.value)));
+          count.id = 'votes-count';
+          const list = el('ul');
+          list.id = 'votes';
+          list.append(...rows.map((r) => {
+            const li = el('li');
+            li.append(el('span', 'who', r.name),
+              el('span', r.value === null ? 'none' : 'card answer', r.value === null ? 'No vote' : r.value));
+            return li;
+          }));
+          return [count, list];
+        },
+        summary(r) {
+          const voted = r.votes.filter((v) => v.value !== null);
+          const ticket = r.settings && r.settings.ticket;
+          return {
+            title: ticket ? urlLink(ticket) : 'Smaller than a 5?',
+            line: 'Average ' + sureAverage(voted.map((v) => v.value)) + ' · ' + voted.length + ' voted',
+          };
+        },
+        details(r) {
+          const groups = new Map(); // answer -> names
+          r.votes.forEach((v) => {
+            if (v.value === null) return;
+            if (!groups.has(v.value)) groups.set(v.value, []);
+            groups.get(v.value).push(v.name);
+          });
+          if (!groups.size) return [el('li', 'none', 'No votes')];
+          return [...groups].sort((a, b) => sureRank(a[0]) - sureRank(b[0])).map(([value, names]) => {
             const li = el('li', 'group');
             li.append(el('b', '', value), el('span', '', names.sort((a, b) => a.localeCompare(b)).join(', ')));
             return li;
@@ -786,6 +911,12 @@
       // A round only exists while the admin tab that started it is still here.
       const here = new Set(metas.map((m) => m.tab));
       const live = round && here.has(round.tab) ? round : null;
+      // Kinds with a default answer vote it for you as soon as the round opens.
+      const preset = live && live.state === 'voting' && kindOf(live.kind).defaultValue;
+      if (preset && !(pick && pick.round === live.id)) {
+        pick = { round: live.id, value: preset };
+        sendVote();
+      }
       renderHere(names, me, live && live.state === 'voting' ? new Set(votesByName(live).keys()) : null);
       renderSeat(admin, adminMeta);
       renderVote(live, admin, adminMeta);
