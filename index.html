@@ -383,9 +383,13 @@
       return li;
     }
 
+    // A session counts as closed once its admin closes it, or 12 hours after it started.
+    const MAX_AGE = 12 * 60 * 60 * 1000;
+    const isClosed = (s) => Boolean(s.closed_at) || Date.now() - new Date(s.created_at) > MAX_AGE;
+
     function renderSessions() {
-      const open = sessions.filter((s) => !s.closed_at);
-      const closed = sessions.filter((s) => s.closed_at);
+      const open = sessions.filter((s) => !isClosed(s));
+      const closed = sessions.filter(isClosed);
       $('sessions').replaceChildren(...open.map((s) => sessionItem(s, true)));
       $('sessions-empty').hidden = open.length > 0;
       $('closed').replaceChildren(...closed.map((s) => sessionItem(s, false)));
@@ -448,7 +452,7 @@
       if (!b) return;
       const name = requireName();
       const s = sessions.find((x) => x.id === b.dataset.id);
-      if (name && s && !s.closed_at) enterSession(s, name);
+      if (name && s && !isClosed(s)) enterSession(s, name);
     });
 
     // Closed sessions open read-only: just their past votes, no name needed.
@@ -1024,6 +1028,9 @@
         })
         .subscribe();
     }
+
+    // A lobby left open moves sessions to Closed as they pass 12 hours.
+    setInterval(() => { if (!$('lobby').hidden) renderSessions(); }, 60 * 1000);
 
     $('name').value = load('osv-name');
     $('lobby').hidden = false;
