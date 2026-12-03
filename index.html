@@ -329,7 +329,7 @@
     }
 
     /* Quiz questions: the standard answer list for every other kind of vote */
-    #ballot .question { margin: 0 0 0.875rem; font-size: 1rem; font-weight: 600; }
+    #ballot .question, #results .question { margin: 0 0 0.875rem; font-size: 1rem; font-weight: 600; }
     #answers { display: flex; flex-direction: column; gap: 0.625rem; max-width: 36rem; }
     #answers button {
       display: flex;
@@ -1081,7 +1081,10 @@
       // can add, edit and remove options while the vote runs. Results show who picked what.
       'Poll': {
         freestyleOnly: true,
-        settings: [{ key: 'options', label: 'Options', list: true, min: 2, max: 10 }],
+        settings: [
+          { key: 'question', label: 'Question', placeholder: 'e.g. What should we try next sprint?' },
+          { key: 'options', label: 'Options', list: true, min: 2, max: 10 },
+        ],
         header: () => null,
         prompt: 'Pick an option',
         buildBallot(box, choose, settings) {
@@ -1097,7 +1100,7 @@
             b.addEventListener('click', () => choose(o.id));
             return b;
           }));
-          box.replaceChildren(list);
+          box.replaceChildren(el('p', 'question', settings.question), list);
         },
         showPick: showAnswer,
         valid: (v, settings) => pollOptions(settings).some((o) => o.id === v),
@@ -1115,7 +1118,7 @@
               el('span', g.names.length ? 'names' : 'none', g.names.length ? g.names.join(', ') : 'No votes'));
             return li;
           }));
-          return [count, list];
+          return [el('p', 'question', settings.question), count, list];
         },
         summary(r) {
           const groups = pollGroups(r.votes, r.settings);
@@ -1123,7 +1126,7 @@
           const most = Math.max(0, ...groups.map((g) => g.names.length));
           const top = groups.filter((g) => g.names.length === most).map((g) => g.text);
           return {
-            title: 'Poll',
+            title: r.settings.question || 'Poll',
             outcome: !voted ? null : top.length === 1 ? outcome('Top vote', top[0]) : outcome('Tie', top.join(', ')),
             line: !voted ? 'No votes' : voted + ' voted',
           };
@@ -1185,6 +1188,7 @@
         const input = el('input');
         input.type = 'text';
         input.dataset.key = f.key;
+        input.required = !f.optional;
         input.placeholder = f.placeholder || '';
         label.append(input);
         return label;
@@ -1246,8 +1250,9 @@
       return settings;
     }
 
-    // True when a list setting has fewer items than the kind needs.
-    const tooFew = (kind, settings) => kind.settings.some((f) => f.min && (settings[f.key] || []).length < f.min);
+    // True when a required setting is blank, or a list has fewer items than the kind needs.
+    const incomplete = (kind, settings) => kind.settings.some((f) =>
+      (f.min ? (settings[f.key] || []).length < f.min : !f.optional && !settings[f.key]));
 
     $('vote-type').addEventListener('change', renderKindSettings);
     renderKindSettings();
@@ -1601,12 +1606,12 @@
       startRound(COMBO, { ...round.settings, stage: sure ? 'Smaller than a 5?' : 'Planning Poker' });
     }
 
-    // The host can fix the ticket URL or a poll's options while a vote runs: everyone's vote
+    // The host can fix the ticket URL or a poll's question and options while a vote runs: everyone's vote
     // updates and the round saves with it.
     $('kind-settings').addEventListener('change', () => {
       if (!round || round.state !== 'voting' || !isHost()) return;
       const settings = readKindSettings();
-      if (tooFew(kindOf(round.kind), settings)) return; // keep the last good options
+      if (incomplete(kindOf(round.kind), settings)) return; // keep the last good question and options
       const stage = round.settings && round.settings.stage; // the combo's second step keeps its kind
       round = { ...round, settings: { ...settings, ...(stage ? { stage } : {}) } };
       sendRound();
@@ -1615,7 +1620,7 @@
 
     $('start-round').addEventListener('click', () => {
       const settings = readKindSettings();
-      if (tooFew(kindOf($('vote-type').value), settings)) {
+      if (incomplete(kindOf($('vote-type').value), settings)) {
         const empty = $('kind-settings').querySelector('input:invalid');
         if (empty) empty.reportValidity();
         return;
