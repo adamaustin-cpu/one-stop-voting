@@ -1140,6 +1140,7 @@
       hideRoomSections();
       $('lobby').hidden = true;
       $('room').hidden = false;
+      if (location.hash !== '#' + s.id) window.history.pushState(null, '', '#' + s.id);
       history = [];
       $('history').hidden = true;
     }
@@ -1187,7 +1188,9 @@
       leaveSession();
     });
 
-    async function leaveSession() {
+    async function leaveSession(fromUrl) {
+      if (!session) return;
+      if (!fromUrl && location.hash) window.history.pushState(null, '', LOBBY_URL);
       await saveRound(); // if the last round wasn't saved yet
       const ch = channel;
       channel = null;
@@ -1203,7 +1206,28 @@
       loadSessions();
     }
 
-    $('leave').addEventListener('click', leaveSession);
+    $('leave').addEventListener('click', () => leaveSession());
+
+    // The URL holds the session id (#id), so the browser's back and forward buttons
+    // move between the lobby and a session.
+    const LOBBY_URL = location.pathname + location.search;
+
+    async function openFromUrl() {
+      const id = location.hash.slice(1);
+      if (session && session.id === id) return;
+      if (session) await leaveSession(true);
+      if (!id) return;
+      const s = sessions.find((x) => x.id === id);
+      const name = load('osv-name');
+      if (s && isClosed(s)) viewSession(s);
+      else if (s && name) enterSession(s, name);
+      else {
+        window.history.replaceState(null, '', LOBBY_URL);
+        if (s) requireName();
+      }
+    }
+
+    window.addEventListener('popstate', openFromUrl);
 
     // New and closed sessions show up in the lobby without a refresh.
     if (client) {
@@ -1225,7 +1249,7 @@
 
     $('name').value = load('osv-name');
     $('lobby').hidden = false;
-    loadSessions();
+    loadSessions().then(openFromUrl);
   </script>
 </body>
 </html>
