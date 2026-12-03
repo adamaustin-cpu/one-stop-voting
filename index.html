@@ -6,279 +6,409 @@
   <title>One Stop Voting</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <meta name="description" content="One Stop Voting: one room for every team vote.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&amp;display=swap">
   <style>
     *, *::before, *::after { box-sizing: border-box; }
+    :root {
+      --ink: #111827;
+      --bg: #f6f3ea;
+      --paper: #fff;
+      --muted: #4b5563;
+      --soft: #e5e1d6;
+      --blue: #1d3fd1;
+      --tint: #dce5ff;
+      --yellow: #ffd54a;
+      --green: #15803d;
+      --green-tint: #dcf5e3;
+      --red: #b91c1c;
+    }
     body {
       margin: 0;
       min-height: 100vh;
-      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-      color: #18181b;
-      background: #f7f7f8;
+      font-family: "Space Grotesk", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      color: var(--ink);
+      background: var(--bg);
     }
     [hidden] { display: none !important; }
+    :focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+    a { color: var(--blue); font-weight: 700; overflow-wrap: anywhere; }
 
-    /* Lobby */
-    #lobby {
-      display: flex;
-      flex-direction: column;
-      gap: 1.25rem;
-      max-width: 28rem;
-      margin: 0 auto;
-      padding: 3rem 1.5rem 2rem;
-    }
-    #lobby header { text-align: center; margin-bottom: 0.75rem; }
-    #lobby h1 { font-size: 1.75rem; margin: 0 0 0.5rem; letter-spacing: -0.02em; }
-    #lobby header p { margin: 0; color: #52525b; }
-    #lobby h2 { margin: 0; font-size: 0.875rem; font-weight: 600; }
+    /* Shared pieces. Hard shadows only go on things you can press. */
     .card {
       display: flex;
       flex-direction: column;
       gap: 1rem;
-      padding: 1.5rem;
-      background: #fff;
-      border: 1px solid #e4e4e7;
-      border-radius: 1rem;
-    }
-    label { font-size: 0.875rem; font-weight: 600; }
-    input {
-      height: 3rem;
-      margin-top: 0.5rem;
-      width: 100%;
-      padding: 0 0.875rem;
-      font: inherit;
-      color: inherit;
-      border: 1px solid #d4d4d8;
+      padding: 1.75rem;
+      background: var(--paper);
+      border: 2px solid var(--ink);
       border-radius: 0.625rem;
     }
-    button {
-      height: 3rem;
-      font: inherit;
-      font-weight: 600;
-      color: #fff;
-      background: #4f46e5;
-      border: 0;
-      border-radius: 0.625rem;
-      cursor: pointer;
-    }
-    button:hover { background: #4338ca; }
-    .hint { margin: 0; font-size: 0.8125rem; color: #52525b; }
-    .ghost { color: #18181b; background: #fff; border: 1px solid #d4d4d8; }
-    .ghost:hover { background: #f4f4f5; }
-    .sessions { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
-    .sessions li { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.75rem 0; }
-    .sessions li + li { border-top: 1px solid #f4f4f5; }
-    .sessions .info { display: flex; flex-direction: column; min-width: 0; }
-    .sessions strong, .sessions .info span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .sessions .info span { font-size: 0.8125rem; color: #52525b; }
-    .sessions button { flex: none; height: 2.25rem; padding: 0 1rem; font-size: 0.875rem; }
-    #closed .info { color: #52525b; }
-
-    /* Room */
-    .bar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 1rem;
-      padding: 1.25rem 1.5rem;
-      background: #fff;
-      border-bottom: 1px solid #e4e4e7;
-    }
-    .bar strong { min-width: 0; font-size: 1.125rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .bar div { flex: none; display: flex; align-items: center; gap: 1rem; }
-    .bar button { height: 2.25rem; padding: 0 1rem; font-size: 0.875rem; }
-    .bar span { font-size: 0.875rem; color: #52525b; }
-    .bar b { color: #18181b; }
-
-    /* Host settings menu */
-    .settings { position: relative; }
-    .bar #settings { display: grid; place-items: center; width: 2.25rem; padding: 0; color: #52525b; }
-    #settings-menu {
-      position: absolute;
-      top: calc(100% + 0.5rem);
-      right: 0;
-      z-index: 10;
-      padding: 0.5rem;
-      background: #fff;
-      border: 1px solid #e4e4e7;
-      border-radius: 0.75rem;
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
-    }
-    .bar #close-session { white-space: nowrap; background: #dc2626; }
-    .bar #close-session:hover { background: #b91c1c; }
-
-    /* Here now */
-    #next { padding: 1.5rem 1.5rem 0; }
-    #next button { padding: 0 1.5rem; }
-    #here { padding: 1.5rem; }
-    #here h2 { margin: 0 0 0.75rem; font-size: 0.875rem; font-weight: 600; color: #52525b; }
-    #people { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0; padding: 0; list-style: none; }
-    #people li {
-      display: flex;
-      align-items: center;
-      gap: 0.5rem;
-      max-width: 100%;
-      padding: 0.25rem 0.75rem 0.25rem 0.25rem;
-      font-size: 0.875rem;
-      background: #fff;
-      border: 1px solid #e4e4e7;
-      border-radius: 999px;
-    }
-    #people .badge {
-      flex: none;
-      display: grid;
-      place-items: center;
-      width: 1.75rem;
-      height: 1.75rem;
-      font-size: 0.75rem;
-      font-weight: 600;
-      color: #3730a3;
-      background: #e0e7ff;
-      border-radius: 50%;
-    }
-    #people .who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    #people .check { flex: none; display: flex; color: #15803d; }
-    #people .icon { flex: none; line-height: 1; }
-
-    /* Vote history */
-    #history { padding: 0 1.5rem 1.5rem; }
-    #room.viewing #history { padding-top: 1.5rem; }
-    #history h2 { margin: 0 0 0.75rem; font-size: 0.875rem; font-weight: 600; color: #52525b; }
-    #rounds { display: flex; flex-direction: column; gap: 0.5rem; margin: 0; padding: 0; list-style: none; }
-    #rounds details { background: #fff; border: 1px solid #e4e4e7; border-radius: 0.75rem; }
-    #rounds summary { display: flex; flex-direction: column; gap: 0.125rem; padding: 0.75rem 1rem; cursor: pointer; list-style: none; }
-    #rounds summary strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    #rounds summary::-webkit-details-marker { display: none; }
-    #rounds summary strong { font-size: 0.9375rem; }
-    #rounds summary strong::before { content: '▸ '; color: #52525b; }
-    #rounds details[open] summary strong::before { content: '▾ '; }
-    #rounds summary span { font-size: 0.8125rem; color: #52525b; }
-    #rounds ul { margin: 0; padding: 0 1rem 0.5rem; list-style: none; }
-    #rounds ul li { display: flex; justify-content: space-between; gap: 1rem; padding: 0.5rem 0; font-size: 0.875rem; border-top: 1px solid #f4f4f5; }
-    #rounds ul .who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    #rounds ul b { flex: none; color: #3730a3; }
-    #rounds ul .none { flex: none; color: #52525b; }
-    #rounds ul li.group { justify-content: flex-start; }
-    #rounds ul li.group b { min-width: 2rem; }
-    a { color: #4f46e5; overflow-wrap: anywhere; }
-
-    /* Running vote (layout shared by every kind of vote) */
-    #vote { max-width: 55rem; padding: 1.5rem 1.5rem 0; }
-    #vote h2 { margin: 0 0 0.875rem; font-size: 1.25rem; font-weight: 600; }
-    #vote-header { margin: -0.375rem 0 0.875rem; font-size: 0.9375rem; color: #52525b; }
-
-    /* Planning poker */
-    #cards { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0.75rem; }
-    #cards button {
-      height: 5.5rem;
-      font-size: 1.625rem;
-      color: #18181b;
-      background: #fff;
-      border: 2px solid #e4e4e7;
-      border-radius: 0.875rem;
-    }
-    #cards button:hover { background: #fff; border-color: #a5b4fc; }
-    #cards button[aria-pressed="true"] { color: #fff; background: #4f46e5; border-color: #4f46e5; }
-    #pick-hint { margin: 0.875rem 0 0; font-size: 0.9375rem; color: #52525b; }
-    #votes-count { margin: 0 0 0.75rem; font-size: 0.875rem; font-weight: 600; color: #52525b; }
-    #votes { margin: 0; padding: 0; list-style: none; background: #fff; border: 1px solid #e4e4e7; border-radius: 1rem; }
-    #votes li { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 3.75rem; padding: 0.5rem 1.25rem; box-sizing: border-box; }
-    #votes li + li { border-top: 1px solid #f4f4f5; }
-    #votes .who { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    #votes .card {
-      flex: none;
-      display: grid;
-      place-items: center;
-      min-width: 2.75rem;
-      height: 2.75rem;
-      padding: 0 0.5rem;
-      font-size: 1.25rem;
+    label {
+      display: block;
+      font-size: 0.8125rem;
       font-weight: 700;
-      color: #3730a3;
-      background: #eef2ff;
-      border-radius: 0.625rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
     }
-    #votes .none { flex: none; font-size: 0.875rem; color: #52525b; }
-    #votes .card.answer { font-size: 0.875rem; font-weight: 600; padding: 0 0.75rem; }
-
-    /* Smaller than a 5? (single-select answers, like a quiz) */
-    #answers { display: flex; flex-direction: column; gap: 0.5rem; max-width: 28rem; }
-    #answers button {
-      display: flex;
-      align-items: center;
-      gap: 0.75rem;
-      height: auto;
-      min-height: 3.25rem;
-      padding: 0.5rem 1rem;
-      text-align: left;
-      font-weight: 500;
-      color: #18181b;
-      background: #fff;
-      border: 2px solid #e4e4e7;
-      border-radius: 0.75rem;
-    }
-    #answers button::before {
-      content: '';
-      flex: none;
-      width: 1.125rem;
-      height: 1.125rem;
-      border: 2px solid #a1a1aa;
-      border-radius: 50%;
-    }
-    #ballot .question { margin: 0 0 0.75rem; font-weight: 600; }
-    #answers button:hover { background: #fff; border-color: #a5b4fc; }
-    #answers button[aria-checked="true"] { background: #eef2ff; border-color: #4f46e5; }
-    #answers button[aria-checked="true"]::before { border: 5px solid #4f46e5; }
-
-    /* Host seat + split screen */
-    #room { min-height: 100vh; display: flex; flex-direction: column; }
-    .split { flex: 1; display: flex; }
-    .split > .main { flex: 1; min-width: 0; }
-    #seat {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 1rem;
-      margin: 1.5rem 1.5rem 0;
-      padding: 0.75rem 1rem;
-      background: #fff;
-      border: 1px solid #e4e4e7;
-      border-radius: 0.75rem;
-    }
-    #seat-label { font-size: 0.875rem; color: #52525b; }
-    #seat-label b { color: #18181b; }
-    #host {
-      flex: none;
-      width: 24rem;
-      display: flex;
-      flex-direction: column;
-      gap: 1.25rem;
-      padding: 1.5rem;
-      background: #fff;
-      border-left: 1px solid #e4e4e7;
-    }
-    #host h2 { margin: 0; font-size: 1rem; }
-    select:disabled { color: #52525b; background: #f4f4f5; cursor: not-allowed; }
-    select {
+    .optional { font-weight: 500; text-transform: none; letter-spacing: 0; color: var(--muted); }
+    input, select {
       display: block;
       width: 100%;
       height: 3rem;
       margin-top: 0.5rem;
       padding: 0 0.875rem;
       font: inherit;
+      font-weight: 500;
       color: inherit;
-      background: #fff;
-      border: 1px solid #d4d4d8;
+      background: var(--paper);
+      border: 2px solid var(--ink);
+      border-radius: 0.5rem;
+    }
+    select:disabled, input:disabled { color: var(--muted); background: #ede9dc; border-color: #9ca3af; cursor: not-allowed; }
+    button {
+      height: 3rem;
+      padding: 0 1.25rem;
+      font: inherit;
+      font-weight: 700;
+      color: #fff;
+      background: var(--blue);
+      border: 2px solid var(--ink);
+      border-radius: 0.5rem;
+      box-shadow: 3px 3px 0 var(--ink);
+      cursor: pointer;
+      transition: transform 0.08s, box-shadow 0.08s;
+    }
+    button:hover { transform: translate(-1px, -1px); box-shadow: 4px 4px 0 var(--ink); }
+    button:active { transform: translate(3px, 3px); box-shadow: 0 0 0 var(--ink); }
+    button:disabled { opacity: 0.6; cursor: default; transform: none; box-shadow: 3px 3px 0 var(--ink); }
+    .ghost { color: var(--ink); background: var(--paper); }
+    .hint { margin: 0; font-size: 0.875rem; line-height: 1.45; color: var(--muted); }
+    @media (prefers-reduced-motion: reduce) { button { transition: none; } }
+
+    /* Lobby */
+    #lobby {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 22rem;
+      grid-template-areas: "head you" "open new" "closed new";
+      align-items: start;
+      gap: 1.75rem 2rem;
+      max-width: 72rem;
+      margin: 0 auto;
+      padding: 3.5rem 2rem 3rem;
+    }
+    #lobby > header { grid-area: head; }
+    #you-card { grid-area: you; align-self: end; gap: 0.5rem; padding: 0; background: none; border: 0; }
+    #new-session { grid-area: new; }
+    #open-card { grid-area: open; }
+    #closed-card { grid-area: closed; }
+    #lobby h1 { margin: 0 0 0.625rem; font-size: 3rem; line-height: 1.1; letter-spacing: -0.01em; }
+    #lobby h1 span { box-shadow: inset 0 -0.32em 0 var(--yellow); }
+    #lobby header p { margin: 0; font-size: 1.125rem; font-weight: 500; color: #374151; }
+    #lobby h2 { margin: 0; font-size: 1.375rem; }
+    #new-session button { margin-top: 0.5rem; height: 3.25rem; font-size: 1.0625rem; }
+    .sessions { display: flex; flex-direction: column; gap: 0.75rem; margin: 0; padding: 0; list-style: none; }
+    .sessions li {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      padding: 0.875rem 1rem;
+      background: #fbfaf5;
+      border: 2px solid var(--ink);
+      border-radius: 0.5rem;
+    }
+    .sessions .info { display: flex; flex-direction: column; gap: 0.125rem; min-width: 0; }
+    .sessions strong, .sessions .info span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .sessions strong { font-size: 1.125rem; }
+    .sessions .info span { font-size: 0.875rem; font-weight: 500; color: var(--muted); }
+    .sessions button { flex: none; height: 2.75rem; padding: 0 1.5rem; color: var(--ink); background: var(--paper); }
+    .sessions button:hover { background: var(--yellow); }
+    #closed li { background: transparent; border-style: dashed; border-color: #9ca3af; }
+    #closed .info { color: var(--muted); }
+    @media (max-width: 52rem) {
+      #lobby {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-areas: "head" "you" "new" "open" "closed";
+        padding: 2.5rem 1.25rem 2rem;
+      }
+      #lobby h1 { font-size: 2.25rem; }
+    }
+
+    /* Room */
+    #room { min-height: 100vh; display: flex; flex-direction: column; }
+    .bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem 1rem;
+      padding: 1rem 2rem;
+      background: var(--paper);
+      border-bottom: 2px solid var(--ink);
+    }
+    .bar .title { display: flex; flex-direction: column; gap: 0.125rem; min-width: 0; }
+    .bar strong { font-size: 1.375rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #seat-label { font-size: 0.875rem; color: var(--muted); }
+    #seat-label b { color: var(--ink); }
+    .bar .tools { flex: none; display: flex; align-items: center; gap: 0.875rem; }
+    #you { font-size: 0.9375rem; color: var(--muted); }
+    #you b { color: var(--ink); }
+    .bar button { height: 2.75rem; padding: 0 1.25rem; font-size: 0.9375rem; }
+
+    /* Host settings menu */
+    .settings { position: relative; }
+    .bar #settings { display: grid; place-items: center; width: 2.75rem; padding: 0; color: var(--ink); background: var(--paper); }
+    .bar #settings[aria-expanded="true"] { background: var(--tint); }
+    #settings-menu {
+      position: absolute;
+      top: calc(100% + 0.625rem);
+      right: 0;
+      z-index: 10;
+      padding: 0.75rem;
+      background: var(--paper);
+      border: 2px solid var(--ink);
       border-radius: 0.625rem;
     }
-    #round-status { margin: 0; font-size: 0.875rem; color: #52525b; }
-    #kind-settings { display: flex; flex-direction: column; gap: 1.25rem; }
-    #kind-settings .optional { font-weight: 400; color: #52525b; }
-    #host .actions { display: flex; flex-direction: column; gap: 0.75rem; }
+    .bar #close-session { white-space: nowrap; background: var(--red); }
+
+    /* Main column */
+    .split { flex: 1; display: flex; }
+    .split > .main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2rem; padding: 2rem; }
+    .main > section { max-width: 60rem; }
+    #here h2, #history h2, #votes-count, #tally h3 {
+      margin: 0 0 0.875rem;
+      font-size: 0.8125rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: #374151;
+    }
+
+    /* Host, between votes */
+    /* Highlighter behind big titles; it follows each line when a title wraps. */
+    #lobby h1 span, #idle h2 span, #vote h2 span { -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+    #idle h2 { margin: 0 0 0.625rem; font-size: 2.125rem; line-height: 1.2; }
+    #idle h2 span { box-shadow: inset 0 -0.3em 0 var(--yellow); }
+    #idle p { margin: 0; color: #374151; }
+
+    /* Next vote (locked sessions) */
+    #next button { height: 3.25rem; padding: 0 2rem; font-size: 1.0625rem; }
+
+    /* Here now. Who has voted must be obvious at a glance. */
+    #people { display: flex; flex-wrap: wrap; gap: 0.75rem; margin: 0; padding: 0; list-style: none; }
+    #people li {
+      display: flex;
+      align-items: center;
+      gap: 0.625rem;
+      max-width: 100%;
+      padding: 0.3125rem 1rem 0.3125rem 0.3125rem;
+      font-size: 0.9375rem;
+      font-weight: 500;
+      background: var(--paper);
+      border: 2px solid var(--ink);
+      border-radius: 999px;
+    }
+    #people .badge {
+      flex: none;
+      display: grid;
+      place-items: center;
+      width: 1.875rem;
+      height: 1.875rem;
+      font-size: 0.875rem;
+      font-weight: 700;
+      color: #1e2f8f;
+      background: var(--tint);
+      border-radius: 50%;
+    }
+    #people .who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #people .check {
+      flex: none;
+      order: -1;
+      display: grid;
+      place-items: center;
+      width: 1.875rem;
+      height: 1.875rem;
+      color: #fff;
+      background: var(--green);
+      border-radius: 50%;
+    }
+    #people li.voted { font-weight: 700; background: var(--green-tint); border-color: var(--green); }
+    #people li.voted .badge { display: none; }
+    #people li.picked { font-weight: 700; }
+    #people li.waiting { color: var(--muted); background: transparent; border: 2px dashed #9ca3af; }
+    #people li.waiting .badge { color: var(--muted); background: var(--soft); }
+    #people .waiting-note { flex: none; font-size: 0.8125rem; font-style: italic; }
+    #people .icon { flex: none; font-size: 1.125rem; line-height: 1; }
+
+    /* Vote history. The result is the headline; the rest stays quiet. */
+    #room.viewing .split > .main { padding-top: 2rem; }
+    #rounds { display: flex; flex-direction: column; gap: 0.75rem; margin: 0; padding: 0; list-style: none; }
+    #rounds details { background: var(--paper); border: 2px solid var(--ink); border-radius: 0.625rem; }
+    #rounds summary {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.5rem 1.25rem;
+      padding: 0.875rem 1.125rem;
+      cursor: pointer;
+      list-style: none;
+    }
+    #rounds summary::-webkit-details-marker { display: none; }
+    #rounds .round-main { flex: 1 1 14rem; display: flex; flex-direction: column; gap: 0.125rem; min-width: 0; }
+    #rounds summary strong { font-size: 0.9375rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #rounds summary strong::before { content: '▸ '; color: var(--muted); }
+    #rounds details[open] summary strong::before { content: '▾ '; }
+    #rounds .round-main > span { font-size: 0.8125rem; color: var(--muted); }
+    #rounds .outcome { display: flex; align-items: baseline; gap: 0.375rem; font-size: 0.875rem; color: var(--muted); }
+    #rounds .outcome b { font-size: 1.75rem; line-height: 1; color: var(--ink); }
+    #rounds .outcome.long b { font-size: 1.125rem; line-height: 1.2; }
+    #rounds ul { margin: 0; padding: 0 1.125rem 0.625rem; list-style: none; }
+    #rounds ul li { display: flex; justify-content: space-between; gap: 1rem; padding: 0.5rem 0; font-size: 0.875rem; border-top: 1px solid var(--soft); }
+    #rounds ul .who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #rounds ul b { flex: none; color: var(--ink); }
+    #rounds ul .none { flex: none; color: var(--muted); }
+    #rounds ul li.group { justify-content: flex-start; }
+    #rounds ul li.group b { min-width: 2rem; }
+
+    /* Running vote (layout shared by every kind of vote) */
+    #vote h2 { margin: 0 0 0.75rem; font-size: 2.125rem; line-height: 1.2; }
+    #vote h2 span { box-shadow: inset 0 -0.3em 0 #cfdaff; }
+    #vote-header { margin: 0 0 1.25rem; font-size: 1rem; color: #374151; }
+    #pick-hint { margin: 1.25rem 0 0; font-size: 0.9375rem; color: var(--muted); }
+
+    /* Planning poker cards */
+    #cards { display: flex; flex-wrap: wrap; gap: 1.125rem; padding: 0 0.375rem 0.375rem 0; }
+    #cards button {
+      position: relative;
+      width: 7rem;
+      height: 8.75rem;
+      padding: 0;
+      font-size: 2.875rem;
+      color: var(--ink);
+      background: var(--paper);
+      border-radius: 0.75rem;
+      box-shadow: 4px 4px 0 var(--ink);
+    }
+    #cards button::before, #cards button::after {
+      content: attr(data-value);
+      content: attr(data-value) / "";
+      position: absolute;
+      font-size: 0.9375rem;
+    }
+    #cards button::before { top: 0.5rem; left: 0.75rem; }
+    #cards button::after { right: 0.75rem; bottom: 0.5rem; transform: rotate(180deg); }
+    #cards button[data-value="?"] { background: var(--soft); }
+    #cards button:hover { transform: translate(-2px, -2px); box-shadow: 6px 6px 0 var(--ink); }
+    #cards button:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--ink); }
+    #cards button[aria-pressed="true"] { background: var(--yellow); transform: translate(-3px, -3px); box-shadow: 7px 7px 0 var(--ink); }
+
+    /* Answer lists: Smaller than a 5? and Triage refinement */
+    #ballot .question { margin: 0 0 1rem; font-size: 1.125rem; font-weight: 500; }
+    #answers { display: flex; flex-direction: column; gap: 0.875rem; max-width: 32.5rem; padding: 0 0.375rem 0.375rem 0; }
+    #answers button {
+      display: flex;
+      align-items: center;
+      gap: 0.875rem;
+      height: auto;
+      min-height: 3.625rem;
+      padding: 0.75rem 1.125rem;
+      text-align: left;
+      font-size: 1.0625rem;
+      font-weight: 500;
+      color: var(--ink);
+      background: var(--paper);
+      border-radius: 0.625rem;
+    }
+    #answers button::before {
+      content: '';
+      flex: none;
+      width: 1.375rem;
+      height: 1.375rem;
+      background: var(--paper);
+      border: 2px solid var(--ink);
+      border-radius: 50%;
+    }
+    #answers button[aria-checked="true"] { font-weight: 700; background: var(--yellow); transform: translate(-2px, -2px); box-shadow: 5px 5px 0 var(--ink); }
+    #answers button[aria-checked="true"]::before { background: var(--ink); box-shadow: inset 0 0 0 4px var(--yellow); }
+
+    /* Results once voting closes */
+    #votes { margin: 0; padding: 0; list-style: none; background: var(--paper); border: 2px solid var(--ink); border-radius: 0.625rem; }
+    #votes li { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 3.75rem; padding: 0.5rem 1.25rem; }
+    #votes li + li { border-top: 2px solid var(--soft); }
+    #votes .who { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #votes .card {
+      flex: none;
+      display: grid;
+      place-items: center;
+      gap: 0;
+      min-width: 2.75rem;
+      height: 2.75rem;
+      padding: 0 0.625rem;
+      font-size: 1.25rem;
+      font-weight: 700;
+      color: var(--ink);
+      background: var(--tint);
+      border: 2px solid var(--ink);
+      border-radius: 0.5rem;
+    }
+    #votes .card.answer { font-size: 0.875rem; padding: 0 0.75rem; }
+    #votes .none { flex: none; font-size: 0.875rem; font-style: italic; color: var(--muted); }
+
+    /* Planning poker results as a spread of cards */
+    #votes.tiles { display: flex; flex-wrap: wrap; justify-content: center; gap: 1.625rem; padding: 0.875rem 0.5rem 0.5rem; background: none; border: 0; }
+    #votes.tiles li { flex-direction: column-reverse; justify-content: flex-end; gap: 0.875rem; width: 7.75rem; min-height: 0; padding: 0; text-align: center; }
+    #votes.tiles li + li { border-top: 0; }
+    #votes.tiles .who { white-space: normal; overflow-wrap: anywhere; font-size: 0.9375rem; line-height: 1.25; }
+    #votes.tiles .card, #votes.tiles .none {
+      width: 7rem;
+      height: 8.75rem;
+      font-size: 3.25rem;
+      background: var(--paper);
+      border-radius: 0.75rem;
+      box-shadow: 5px 5px 0 var(--ink);
+    }
+    #votes.tiles .none { display: grid; place-items: center; font-size: 0.875rem; border: 2px dashed #9ca3af; box-shadow: none; }
+    #votes.tiles li:nth-child(4n+1) .card { transform: rotate(-2deg); }
+    #votes.tiles li:nth-child(4n+2) .card { transform: rotate(1.5deg); }
+    #votes.tiles li:nth-child(4n+3) .card { transform: rotate(-1deg); }
+    #votes.tiles li:nth-child(4n+4) .card { transform: rotate(2deg); }
+
+    /* Host panel */
+    #host {
+      flex: none;
+      width: 24rem;
+      display: flex;
+      flex-direction: column;
+      gap: 1.125rem;
+      padding: 1.75rem 1.5rem;
+      background: var(--paper);
+      border-left: 2px solid var(--ink);
+    }
+    #host h2 { margin: 0; font-size: 1.375rem; }
+    #tally h3 { margin-bottom: 0.5rem; }
+    #tally p { margin: 0; font-size: 2.75rem; font-weight: 700; line-height: 1; }
+    #tally small { font-size: 1.25rem; font-weight: 500; color: var(--muted); }
+    #host #close-voting, #host #start-round { height: 3.25rem; font-size: 1.0625rem; }
+    .host-settings { display: flex; flex-direction: column; gap: 1.125rem; }
+    #tally:not([hidden]) ~ .host-settings { padding-top: 1.25rem; border-top: 2px solid var(--soft); }
+    #kind-settings { display: flex; flex-direction: column; gap: 1.125rem; }
+    #round-status { margin: 0; font-size: 0.875rem; line-height: 1.45; color: var(--muted); }
+
     @media (max-width: 48rem) {
+      .bar { padding: 0.875rem 1.25rem; }
       .split { flex-direction: column; }
-      #host { width: auto; border-left: 0; border-top: 1px solid #e4e4e7; }
-      #cards { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.625rem; }
-      #cards button { height: 4rem; font-size: 1.375rem; }
+      .split > .main { padding: 1.5rem 1.25rem; }
+      #host { order: -1; width: auto; border-left: 0; border-bottom: 2px solid var(--ink); }
+    }
+    @media (max-width: 37.5rem) {
+      #cards { gap: 0.75rem; }
+      #cards button { width: 4rem; height: 5rem; font-size: 1.75rem; border-radius: 0.625rem; }
+      #cards button::before, #cards button::after { display: none; }
+      #votes.tiles { gap: 1rem; }
+      #votes.tiles li { width: 5rem; }
+      #votes.tiles .card, #votes.tiles .none { width: 4.5rem; height: 5.75rem; font-size: 2rem; }
     }
   </style>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -286,17 +416,18 @@
 <body>
   <main id="lobby" hidden>
     <header>
-      <h1>One Stop Voting</h1>
+      <h1><span>One Stop Voting</span></h1>
       <p>One place for every team vote.</p>
     </header>
-    <div class="card">
+    <div id="you-card" class="card">
       <label>Your name
         <input id="name" name="name" type="text" autocomplete="nickname" maxlength="30" required>
       </label>
       <p class="hint">Needed to start or join a session. We'll remember it on this device.</p>
     </div>
     <form id="new-session" class="card">
-      <label>New voting session
+      <h2>New voting session</h2>
+      <label>Session name
         <input id="title" name="title" type="text" maxlength="60" placeholder="e.g. Sprint 42 planning" required>
       </label>
       <label>Session type
@@ -305,7 +436,7 @@
       <button type="submit">Start session</button>
       <p id="create-error" class="hint" hidden>Couldn't start the session. Try again.</p>
     </form>
-    <section class="card">
+    <section id="open-card" class="card">
       <h2>Open sessions</h2>
       <ul id="sessions" class="sessions"></ul>
       <p id="sessions-empty" class="hint">No sessions yet. Start one above.</p>
@@ -318,8 +449,11 @@
 
   <div id="room" hidden>
     <header class="bar">
-      <strong id="room-title"></strong>
-      <div>
+      <div class="title">
+        <strong id="room-title"></strong>
+        <span id="seat" hidden><span id="seat-label"></span></span>
+      </div>
+      <div class="tools">
         <span id="you">You: <b id="me"></b></span>
         <button id="leave" class="ghost" type="button">Leave</button>
         <div class="settings" hidden>
@@ -334,11 +468,12 @@
     </header>
     <div class="split">
       <div class="main">
-        <section id="seat" hidden>
-          <span id="seat-label"></span>
+        <section id="idle" hidden>
+          <h2><span>Ready for the next vote</span></h2>
+          <p>Pick a kind of vote and start the round.</p>
         </section>
         <section id="vote" hidden>
-          <h2 id="vote-title"></h2>
+          <h2><span id="vote-title"></span></h2>
           <p id="vote-header" hidden></p>
           <div id="voting">
             <div id="ballot"></div>
@@ -361,14 +496,18 @@
       </div>
       <aside id="host" hidden>
         <h2>Host</h2>
-        <label>Kind of vote
-          <select id="vote-type"></select>
-        </label>
-        <div id="kind-settings"></div>
-        <p id="round-status"></p>
-        <div class="actions">
+        <div id="tally" hidden>
+          <h3>Votes in</h3>
+          <p><span id="tally-in"></span> <small>of <span id="tally-of"></span></small></p>
+        </div>
+        <button id="close-voting" type="button">Close voting</button>
+        <div class="host-settings">
+          <label>Kind of vote
+            <select id="vote-type"></select>
+          </label>
+          <div id="kind-settings"></div>
+          <p id="round-status"></p>
           <button id="start-round" type="button">Start new round of voting</button>
-          <button id="close-voting" type="button">Close voting</button>
         </div>
       </aside>
     </div>
@@ -508,10 +647,17 @@
     function renderHere(names, me, voters, icon) {
       const others = names.filter((n) => n !== me).sort((a, b) => a.localeCompare(b));
       const list = [me, ...others];
+      const votedCount = voters ? list.filter((n) => voters.has(n)).length : 0;
       $('here-count').textContent = 'Here now · ' + list.length +
-        (voters ? ' · ' + list.filter((n) => voters.has(n)).length + ' voted' : '');
+        (voters ? ' · ' + votedCount + ' voted' : '');
+      // The host panel repeats the count in large type while a round is open.
+      $('tally').hidden = !voters;
+      $('tally-in').textContent = votedCount;
+      $('tally-of').textContent = list.length;
       $('people').replaceChildren(...list.map((n) => {
         const li = document.createElement('li');
+        const hasVoted = Boolean(voters) && voters.has(n);
+        if (voters) li.className = !hasVoted ? 'waiting' : icon ? 'picked' : 'voted';
         const badge = document.createElement('span');
         badge.className = 'badge';
         badge.setAttribute('aria-hidden', 'true');
@@ -534,6 +680,7 @@
           check.innerHTML = CHECK; // fixed markup, no user input
           li.append(check);
         }
+        if (voters && !hasVoted) li.append(el('span', 'waiting-note', 'waiting'));
         return li;
       }));
       $('here').hidden = false;
@@ -593,11 +740,30 @@
 
     const TICKET = { key: 'ticket', label: 'Ticket URL', optional: true, placeholder: 'https://…' };
 
+    // A ticket link reads as its issue key (e.g. SC-1737) when the URL ends in one.
+    // The full URL stays the link target and shows on hover.
+    function ticketLink(url) {
+      const node = urlLink(url);
+      const key = url.split(/[?#]/)[0].split('/').filter(Boolean).pop() || '';
+      if (node.tagName === 'A' && /^[A-Z][A-Z0-9]*-\d+$/i.test(key)) {
+        node.textContent = key;
+        node.title = url;
+      }
+      return node;
+    }
+
     function ticketHeader(settings) {
       if (!settings.ticket) return null;
       const p = el('span', '', 'Ticket: ');
-      p.append(urlLink(settings.ticket));
+      p.append(ticketLink(settings.ticket));
       return p;
+    }
+
+    // The headline of a collapsed past vote: a small label and the result in large type.
+    function outcome(label, value) {
+      const node = el('span', 'outcome' + (value.length > 4 ? ' long' : ''));
+      node.append(el('span', '', label), el('b', '', value));
+      return node;
     }
 
     // "Smaller than a 5?" answers, in the order they're asked, with the planning poker
@@ -690,7 +856,7 @@
           rows = [...rows].sort((a, b) => pokerRank(a.value) - pokerRank(b.value) || a.name.localeCompare(b.name));
           const count = el('h3', '', 'Votes · ' + rows.filter((r) => r.value !== null).length + ' of ' + rows.length);
           count.id = 'votes-count';
-          const list = el('ul');
+          const list = el('ul', 'tiles'); // laid out as a spread of cards
           list.id = 'votes';
           list.append(...rows.map((r) => {
             const li = el('li');
@@ -711,8 +877,9 @@
           const avg = average(voted.filter((v) => v.value !== '?').map((v) => Number(v.value)));
           const ticket = r.settings && r.settings.ticket;
           return {
-            title: ticket ? urlLink(ticket) : kindName(r),
-            line: 'Average ' + avg + ' · ' + voted.length + ' voted',
+            title: ticket ? ticketLink(ticket) : kindName(r),
+            outcome: outcome('Average', avg),
+            line: voted.length + ' voted',
           };
         },
         details(r) {
@@ -758,8 +925,9 @@
           const voted = r.votes.filter((v) => v.value !== null);
           const ticket = r.settings && r.settings.ticket;
           return {
-            title: ticket ? urlLink(ticket) : kindName(r),
-            line: 'Average ' + sureAverage(voted.map((v) => v.value)) + ' · ' + voted.length + ' voted',
+            title: ticket ? ticketLink(ticket) : kindName(r),
+            outcome: outcome('Average', sureAverage(voted.map((v) => v.value))),
+            line: voted.length + ' voted',
           };
         },
         details(r) {
@@ -809,9 +977,10 @@
           const top = groups.filter(([, names]) => names.length === most).map(([value]) => value);
           const ticket = r.settings && r.settings.ticket;
           return {
-            title: ticket ? urlLink(ticket) : kindName(r),
-            line: !voted ? 'No votes' :
-              (top.length === 1 ? 'Top vote: ' + top[0] : 'Tie: ' + top.map(triageIcon).join(' ')) + ' · ' + voted + ' voted',
+            title: ticket ? ticketLink(ticket) : kindName(r),
+            outcome: !voted ? null :
+              top.length === 1 ? outcome('Top vote', top[0]) : outcome('Tie', top.map(triageIcon).join(' ')),
+            line: !voted ? 'No votes' : voted + ' voted',
           };
         },
         details(r) {
@@ -897,14 +1066,16 @@
     function renderHistory() {
       $('rounds').replaceChildren(...history.map((r) => {
         const kind = kindFor(r);
-        const { title, line } = kind.summary(r);
+        const { title, outcome: result, line } = kind.summary(r);
         const li = el('li');
         const details = el('details');
         const summary = el('summary');
         const heading = el('strong');
         heading.append(title);
         const time = new Date(r.created_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-        summary.append(heading, el('span', '', line + ' · ' + time));
+        const main = el('span', 'round-main');
+        main.append(heading, el('span', '', line + ' · ' + time));
+        summary.append(main, ...(result ? [result] : []));
         const list = el('ul');
         list.append(...kind.details(r));
         details.append(summary, list);
@@ -1054,6 +1225,7 @@
       // In a locked session anyone can start the next vote, since its kind is already known.
       // The host's tab starts it, so the button only shows while the host is here.
       $('next').hidden = host || !lockedKind() || !hostMeta || !betweenVotes(live);
+      $('idle').hidden = !host || Boolean(live);
       nextFrom = live ? live.id : null;
       const open = live && live.state === 'voting';
       renderHere(names, me, open ? votesByName(live) : null, open ? kindFor(live).liveIcon : null);
@@ -1141,7 +1313,7 @@
     }
 
     function hideRoomSections() {
-      ['next', 'here', 'seat', 'vote', 'host'].forEach((id) => { $(id).hidden = true; });
+      ['next', 'here', 'seat', 'vote', 'host', 'idle'].forEach((id) => { $(id).hidden = true; });
     }
 
     // Each session has its own channel, so presence, rounds and votes stay inside it.
