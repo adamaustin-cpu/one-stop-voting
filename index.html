@@ -269,7 +269,6 @@
     }
     #round-status { margin: 0; font-size: 0.875rem; color: #52525b; }
     #kind-settings { display: flex; flex-direction: column; gap: 1.25rem; }
-    #kind-settings input:disabled { color: #52525b; background: #f4f4f5; }
     #kind-settings .optional { font-weight: 400; color: #52525b; }
     #admin .actions { display: flex; flex-direction: column; gap: 0.75rem; }
     @media (max-width: 48rem) {
@@ -895,7 +894,6 @@
         round ? 'Voting closed. Everyone sees the votes until you start a new round.' :
         'No round running.';
       $('vote-type').disabled = voting || Boolean(lockedKind()); // no switching mid-vote or in a locked session
-      $('kind-settings').querySelectorAll('input').forEach((i) => { i.disabled = voting; });
       $('start-round').hidden = voting;
       $('close-voting').hidden = !voting;
     }
@@ -1151,6 +1149,15 @@
       const sure = answers.length > 0 && answers.every((v) => v === LESS);
       startRound(COMBO, { ...round.settings, stage: sure ? 'Smaller than a 5?' : 'Planning Poker' });
     }
+
+    // The admin can fix the ticket URL while a vote runs: everyone's header updates and the round saves with it.
+    $('kind-settings').addEventListener('change', () => {
+      if (!round || round.state !== 'voting' || !isAdmin()) return;
+      const stage = round.settings && round.settings.stage; // the combo's second step keeps its kind
+      round = { ...round, settings: { ...readKindSettings(), ...(stage ? { stage } : {}) } };
+      sendRound();
+      render();
+    });
 
     $('start-round').addEventListener('click', () => {
       startRound($('vote-type').value, readKindSettings());
