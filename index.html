@@ -108,6 +108,10 @@
     }
     #lobby > header { grid-area: head; }
     #you-card { grid-area: you; align-self: end; gap: 0.375rem; padding: 0; background: none; border: 0; box-shadow: none; }
+    .name-row { display: flex; gap: 0.5rem; margin-top: 0.375rem; }
+    .name-row input { margin-top: 0; }
+    .name-row button { flex: none; }
+    #you-card.saved input { padding: 0; font-weight: 600; background: none; border-color: transparent; cursor: pointer; }
     #new-session { grid-area: new; }
     #open-card { grid-area: open; }
     #closed-card { grid-area: closed; }
@@ -493,9 +497,11 @@
       <p>One place for every team vote.</p>
     </header>
     <div id="you-card" class="card">
-      <label>Your name
+      <label for="name">Your name</label>
+      <div class="name-row">
         <input id="name" name="name" type="text" autocomplete="nickname" maxlength="30" required>
-      </label>
+        <button id="name-save" type="button" class="ghost">Save</button>
+      </div>
       <p class="hint">Needed to start or join a session. We'll remember it on this device.</p>
     </div>
     <form id="new-session" class="card">
@@ -664,15 +670,38 @@
       renderSessions();
     }
 
-    function requireName() {
+    // A saved name shows as plain text; focusing it (or Edit) makes it editable again.
+    function saveName() {
       const input = $('name');
       const name = input.value.trim();
+      input.value = name;
+      if (name) store('osv-name', name);
+      $('you-card').classList.toggle('saved', !!name);
+      $('name-save').textContent = name ? 'Edit' : 'Save';
+      return name;
+    }
+
+    $('name').addEventListener('focus', () => {
+      $('you-card').classList.remove('saved');
+      $('name-save').textContent = 'Save';
+    });
+    $('name').addEventListener('blur', saveName);
+    $('name').addEventListener('keydown', (e) => { if (e.key === 'Enter') e.target.blur(); });
+    // Keep focus in the field on press, so the click knows whether it's Save or Edit.
+    $('name-save').addEventListener('mousedown', (e) => e.preventDefault());
+    $('name-save').addEventListener('click', () => {
+      const input = $('name');
+      if (document.activeElement === input) input.blur();
+      else input.focus();
+    });
+
+    function requireName() {
+      const input = $('name');
+      const name = saveName();
       if (!name) {
-        input.value = '';
         input.reportValidity();
         return '';
       }
-      store('osv-name', name);
       return name;
     }
 
@@ -1790,6 +1819,7 @@
     setInterval(() => { if (!$('lobby').hidden) renderSessions(); }, 60 * 1000);
 
     $('name').value = load('osv-name');
+    saveName();
     $('lobby').hidden = false;
     loadSessions().then(openFromUrl);
   </script>
