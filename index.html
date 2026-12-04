@@ -587,6 +587,7 @@
           <p><span id="tally-in"></span> <small>of <span id="tally-of"></span></small></p>
         </div>
         <button id="close-voting" type="button">Close voting</button>
+        <button id="cancel-vote" class="ghost" type="button">Cancel vote</button>
         <div id="final" hidden>
           <div id="final-result"></div>
           <button id="setup-next" type="button">Set up next vote</button>
@@ -1331,7 +1332,7 @@
 
     function renderHistory() {
       $('rounds').replaceChildren(...history.map((r) => {
-        const kind = kindFor(r);
+        const kind = r.settings && r.settings.canceled ? CANCELED : kindFor(r);
         const { title, outcome: result, line } = kind.summary(r);
         const li = el('li');
         const details = el('details');
@@ -1352,6 +1353,26 @@
       $('rounds-empty').textContent = 'No votes were taken in this session.';
       $('history').hidden = history.length === 0 && !viewing;
     }
+
+    // A canceled round is saved with who had voted, but never what they picked.
+    const CANCELED = {
+      summary(r) {
+        const s = r.settings;
+        return {
+          title: s.ticket ? ticketLink(s.ticket) : s.question || kindName(r),
+          outcome: outcome('', 'Canceled'),
+          line: r.votes.filter((v) => v.voted).length + ' had voted',
+        };
+      },
+      details(r) {
+        return [['Voted', true], ['No vote', false]].map(([label, voted]) => {
+          const names = r.votes.filter((v) => v.voted === voted).map((v) => v.name).sort((a, b) => a.localeCompare(b));
+          const li = el('li', 'group');
+          li.append(el('b', '', label), el('span', names.length ? '' : 'none', names.join(', ') || 'Nobody'));
+          return li;
+        });
+      },
+    };
 
     async function loadHistory() {
       const id = session.id;
@@ -1408,13 +1429,14 @@
       const voting = Boolean(round) && round.state === 'voting';
       $('round-status').textContent =
         voting ? 'Round running. Votes stay hidden until you close voting.' :
-        round ? 'Voting closed. Everyone sees the votes until you start a new round.' :
+        round && round.state === 'taken' ? 'Voting closed. Everyone sees the votes until you start a new round.' :
         'No round running.';
       $('vote-type').disabled = voting || Boolean(lockedKind()); // no switching mid-vote or in a locked session
       // Anonymous can't change once a round starts.
       $('kind-settings').querySelectorAll('input[type=checkbox]').forEach((i) => { i.disabled = voting; });
       $('start-round').hidden = voting;
       $('close-voting').hidden = !voting;
+      $('cancel-vote').hidden = !voting;
       // Once voting closes, the host first sees the result, then chooses to set up the next vote.
       const done = Boolean(round) && round.state === 'taken' && !comboStep(round) && setupFor !== round.id;
       $('final').hidden = !done;
@@ -1463,7 +1485,7 @@
     }
 
     function sendVote() {
-      if (!round) return;
+      if (!round || round.state === 'canceled') return;
       const mine = pick && pick.round === round.id ? pick.value : null;
       if (anon(round)) {
         if (!myBallot || myBallot.round !== round.id) myBallot = { round: round.id, id: crypto.randomUUID() };
@@ -1521,10 +1543,10 @@
       });
     }
 
-    // A round only exists while the host tab that started it is still here.
+    // A round only exists while the host tab that started it is still here, and until it's canceled.
     function liveRound() {
       const here = new Set(metas.map((m) => m.tab));
-      return round && here.has(round.tab) ? round : null;
+      return round && round.state !== 'canceled' && here.has(round.tab) ? round : null;
     }
 
     // Between votes (none running, or results showing) the next vote can start.
@@ -1714,10 +1736,24 @@
       saveTimer = setTimeout(saveRound, 3000);
     }
 
+    // The host ends the round without showing anyone's votes. History keeps who had voted, not their picks.
+    async function cancelVote() {
+      const ch = channel;
+      const votes = resultRows(round).map((r) => ({ name: r.name, voted: r.value !== null }));
+      const { kind, settings } = round;
+      round = { ...round, state: 'canceled' };
+      sendRound();
+      const { error } = await client.from('rounds').insert({ session_id: session.id,
+        kind: kind || DEFAULT_KIND, settings: { ...(settings || {}), canceled: true }, votes });
+      if (error || ch !== channel) return;
+      send('history', {});
+      loadHistory();
+    }
+
     // The host's tab runs the combo's first step: it closes voting once everyone here
     // has answered, then, once the answers have arrived, starts the next round.
     function advanceCombo() {
-      if (!round || !comboStep(round) || round.tab !== TAB || !isHost()) return;
+      if (!round || !comboStep(round) || round.tab !== TAB || !isHost() || round.state === 'canceled') return;
       if (round.state === 'voting') {
         const rows = resultRows(round);
         if (!rows.length || rows.some((r) => r.value === null)) return;
@@ -1760,6 +1796,11 @@
 
     $('close-voting').addEventListener('click', () => {
       closeVoting();
+      render();
+    });
+
+    $('cancel-vote').addEventListener('click', () => {
+      cancelVote();
       render();
     });
 
