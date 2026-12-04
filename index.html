@@ -852,9 +852,9 @@
       return Number(v);
     }
 
-    // '–' when there are no numbers to average.
+    // Rounded to the nearest whole number. '–' when there are no numbers to average.
     function average(nums) {
-      return nums.length ? String(Math.round(nums.reduce((a, b) => a + b, 0) / nums.length * 10) / 10) : '–';
+      return nums.length ? String(Math.round(nums.reduce((a, b) => a + b, 0) / nums.length)) : '–';
     }
 
     const TICKET = { key: 'ticket', label: 'Ticket URL', optional: true, placeholder: 'https://…' };
