@@ -638,6 +638,12 @@
       const host = document.createElement('span');
       host.textContent = 'Host: ' + (s.admin_id === DEVICE ? 'You' : s.admin_name);
       info.append(title, host);
+      // Closed sessions show when they started so past votes are easy to find.
+      if (!joinable) {
+        const started = document.createElement('span');
+        started.textContent = 'Started ' + new Date(s.created_at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+        info.append(started);
+      }
       li.append(info);
       const b = document.createElement('button');
       b.type = 'button';
