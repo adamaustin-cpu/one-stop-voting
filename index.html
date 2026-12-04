@@ -466,6 +466,8 @@
     .list-row input { margin-top: 0; }
     .list-row button { padding: 0 0.875rem; }
     .list-field > button { align-self: flex-start; }
+    .check-field { display: flex; align-items: center; gap: 0.5rem; }
+    .check-field input { width: 1rem; height: 1rem; margin: 0; accent-color: var(--blue); }
     #votes.poll li { flex-direction: column; align-items: flex-start; justify-content: center; gap: 0.125rem; }
     #votes.poll .who { white-space: normal; overflow-wrap: anywhere; font-weight: 600; }
     #votes.poll .names { font-size: 0.875rem; color: var(--muted); }
@@ -757,14 +759,16 @@
 
     // voters: name -> vote in the open round, or null when no round is open.
     // icon: the kind's liveIcon when picks are public, shown in place of the check.
-    function renderHere(names, me, voters, icon) {
+    // anonCount: votes in an open anonymous round. Nobody's pill shows whether they voted.
+    function renderHere(names, me, voters, icon, anonCount = null) {
       const others = names.filter((n) => n !== me).sort((a, b) => a.localeCompare(b));
       const list = [me, ...others];
-      const votedCount = voters ? list.filter((n) => voters.has(n)).length : 0;
+      const anonymous = anonCount !== null;
+      const votedCount = anonymous ? anonCount : voters ? list.filter((n) => voters.has(n)).length : 0;
       $('here-count').textContent = 'Here now · ' + list.length +
-        (voters ? ' · ' + votedCount + ' voted' : '');
+        (anonymous ? ' · ' + votedCount + '/' + list.length + ' voted' : voters ? ' · ' + votedCount + ' voted' : '');
       // The host panel repeats the count in large type while a round is open.
-      $('tally').hidden = !voters;
+      $('tally').hidden = !voters && !anonymous;
       $('tally-in').textContent = votedCount;
       $('tally-of').textContent = list.length;
       $('people').replaceChildren(...list.map((n) => {
@@ -951,13 +955,16 @@
 
     const pollOptions = (settings) => (settings && settings.options) || [];
 
-    // Every option in order, with who picked it: [{ text, names }]
+    // Every option in order, with how many and who picked it: [{ text, count, names }].
+    // Anonymous votes have no names.
     function pollGroups(votes, settings) {
-      return pollOptions(settings).map((o) => ({
-        text: o.text,
-        names: votes.filter((v) => v.value === o.id).map((v) => v.name).sort((a, b) => a.localeCompare(b)),
-      }));
+      return pollOptions(settings).map((o) => {
+        const picked = votes.filter((v) => v.value === o.id);
+        return { text: o.text, count: picked.length, names: picked.map((v) => v.name).filter(Boolean).sort((a, b) => a.localeCompare(b)) };
+      });
     }
+
+    const votesLabel = (n) => n + (n === 1 ? ' vote' : ' votes');
 
     const KINDS = {
       'Planning Poker': {
@@ -1130,6 +1137,7 @@
         settings: [
           { key: 'question', label: 'Question', placeholder: 'e.g. What should we try next sprint?' },
           { key: 'options', label: 'Options', list: true, min: 2, max: 10 },
+          { key: 'anonymous', label: 'Anonymous', checkbox: true, optional: true },
         ],
         header: () => null,
         prompt: 'Pick an option',
@@ -1153,24 +1161,26 @@
         label: (v, settings) => (pollOptions(settings).find((o) => o.id === v) || { text: v }).text,
         results(rows, settings) {
           const groups = pollGroups(rows, settings);
-          const voted = groups.reduce((n, g) => n + g.names.length, 0);
+          const voted = groups.reduce((n, g) => n + g.count, 0);
           const count = el('h3', '', 'Votes · ' + voted + ' of ' + rows.length);
           count.id = 'votes-count';
           const list = el('ul', 'poll');
           list.id = 'votes';
           list.append(...groups.map((g) => {
             const li = el('li');
-            li.append(el('span', 'who', g.text + ' · ' + g.names.length),
-              el('span', g.names.length ? 'names' : 'none', g.names.length ? g.names.join(', ') : 'No votes'));
+            li.append(el('span', 'who', g.text + ' · ' + g.count));
+            if (!settings.anonymous) {
+              li.append(el('span', g.count ? 'names' : 'none', g.count ? g.names.join(', ') : 'No votes'));
+            }
             return li;
           }));
           return [el('p', 'question', settings.question), count, list];
         },
         summary(r) {
           const groups = pollGroups(r.votes, r.settings);
-          const voted = groups.reduce((n, g) => n + g.names.length, 0);
-          const most = Math.max(0, ...groups.map((g) => g.names.length));
-          const top = groups.filter((g) => g.names.length === most).map((g) => g.text);
+          const voted = groups.reduce((n, g) => n + g.count, 0);
+          const most = Math.max(0, ...groups.map((g) => g.count));
+          const top = groups.filter((g) => g.count === most).map((g) => g.text);
           return {
             title: r.settings.question || 'Poll',
             outcome: !voted ? null : top.length === 1 ? outcome('Top vote', top[0]) : outcome('Tie', top.join(', ')),
@@ -1180,7 +1190,9 @@
         details(r) {
           return pollGroups(r.votes, r.settings).map((g) => {
             const li = el('li', 'group poll');
-            li.append(el('b', '', g.text), el('span', g.names.length ? '' : 'none', g.names.length ? g.names.join(', ') : 'No votes'));
+            li.append(el('b', '', g.text), r.settings.anonymous
+              ? el('span', g.count ? '' : 'none', votesLabel(g.count))
+              : el('span', g.count ? '' : 'none', g.count ? g.names.join(', ') : 'No votes'));
             return li;
           });
         },
@@ -1229,6 +1241,14 @@
     function renderKindSettings() {
       $('kind-settings').replaceChildren(...kindOf($('vote-type').value).settings.map((f) => {
         if (f.list) return listField(f);
+        if (f.checkbox) {
+          const label = el('label', 'check-field');
+          const box = el('input');
+          box.type = 'checkbox';
+          box.dataset.key = f.key;
+          label.append(box, f.label, el('span', 'optional', '· no names shown or saved'));
+          return label;
+        }
         const label = el('label', '', f.label);
         if (f.optional) label.append(' ', el('span', 'optional', '(optional)'));
         const input = el('input');
@@ -1286,7 +1306,8 @@
     function readKindSettings() {
       const settings = {};
       $('kind-settings').querySelectorAll('input[data-key]').forEach((i) => {
-        if (i.value.trim()) settings[i.dataset.key] = i.value.trim();
+        if (i.type === 'checkbox') { if (i.checked) settings[i.dataset.key] = true; }
+        else if (i.value.trim()) settings[i.dataset.key] = i.value.trim();
       });
       $('kind-settings').querySelectorAll('div[data-key]').forEach((box) => {
         const items = [...box.querySelectorAll('input')].filter((i) => i.value.trim())
@@ -1358,7 +1379,12 @@
       if (!round || round.state !== 'taken' || saved === round.id || !isHost() || comboStep(round)) return;
       saved = round.id;
       const ch = channel;
-      const votes = resultRows(round).map((r) => ({ name: r.name, value: r.value === '…' ? null : r.value }));
+      const rows = resultRows(round);
+      // Anonymous rounds save only the votes themselves, sorted so their order says nothing.
+      const votes = anon(round)
+        ? rows.filter((r) => r.value !== null && r.value !== '…').map((r) => ({ value: r.value }))
+          .sort((a, b) => a.value.localeCompare(b.value))
+        : rows.map((r) => ({ name: r.name, value: r.value === '…' ? null : r.value }));
       const { error } = await client.from('rounds')
         .insert({ session_id: session.id, kind: round.kind || DEFAULT_KIND, settings: round.settings || {}, votes });
       if (error || ch !== channel) return;
@@ -1385,6 +1411,8 @@
         round ? 'Voting closed. Everyone sees the votes until you start a new round.' :
         'No round running.';
       $('vote-type').disabled = voting || Boolean(lockedKind()); // no switching mid-vote or in a locked session
+      // Anonymous can't change once a round starts.
+      $('kind-settings').querySelectorAll('input[type=checkbox]').forEach((i) => { i.disabled = voting; });
       $('start-round').hidden = voting;
       $('close-voting').hidden = !voting;
       // Once voting closes, the host first sees the result, then chooses to set up the next vote.
@@ -1417,6 +1445,10 @@
     const votes = new Map(); // tab -> { name, round, value } (value null until voting closes)
     let metas = [];         // latest presence list
     let me = '';
+    // Anonymous rounds: this tab's vote travels under a random ballot id instead of its tab
+    // and name, so nobody (not even the host) can tell whose vote is whose.
+    let myBallot = null;    // { round, id }
+    const anon = (r) => Boolean(r && r.settings && r.settings.anonymous);
 
     function isHost() {
       return Boolean(session) && session.admin_id === DEVICE;
@@ -1433,6 +1465,13 @@
     function sendVote() {
       if (!round) return;
       const mine = pick && pick.round === round.id ? pick.value : null;
+      if (anon(round)) {
+        if (!myBallot || myBallot.round !== round.id) myBallot = { round: round.id, id: crypto.randomUUID() };
+        const msg = { ballot: myBallot.id, round: round.id, voted: mine !== null, value: round.state === 'taken' ? mine : null };
+        votes.set(msg.ballot, msg);
+        send('vote', msg);
+        return;
+      }
       const msg = { tab: TAB, name: me, round: round.id, voted: mine !== null,
         value: round.state === 'taken' || kindFor(round).liveIcon ? mine : null };
       votes.set(TAB, msg);
@@ -1441,6 +1480,18 @@
 
     function presentNames() {
       return [...new Set(metas.map((m) => m.name).filter(Boolean))];
+    }
+
+    // True once this tab has sent a vote message in the current round.
+    function sentVote() {
+      if (!round) return false;
+      if (anon(round)) return Boolean(myBallot) && myBallot.round === round.id;
+      return votes.has(TAB) && votes.get(TAB).round === round.id;
+    }
+
+    // An anonymous round's cast votes. No names: one per ballot.
+    function anonVotes(live) {
+      return [...votes.values()].filter((v) => v.ballot && v.round === live.id && v.voted);
     }
 
     // One vote per name, even with the app open in two tabs.
@@ -1457,6 +1508,12 @@
 
     // Everyone here and what they voted ('…' = value not arrived yet, null = no vote).
     function resultRows(live) {
+      if (anon(live)) {
+        // Rows without names: each cast vote, then a blank for everyone else here.
+        const cast = anonVotes(live).map((v) => ({ value: v.value === null ? '…' : v.value }));
+        const blanks = Math.max(0, presentNames().length - cast.length);
+        return [...cast, ...Array.from({ length: blanks }, () => ({ value: null }))];
+      }
       const byName = votesByName(live);
       return presentNames().map((n) => {
         const v = byName.get(n);
@@ -1497,7 +1554,9 @@
       $('idle').hidden = !host || Boolean(live);
       nextFrom = live ? live.id : null;
       const open = live && live.state === 'voting';
-      renderHere(names, me, open ? votesByName(live) : null, open ? kindFor(live).liveIcon : null);
+      const anonymous = open && anon(live);
+      renderHere(names, me, open && !anonymous ? votesByName(live) : null, open ? kindFor(live).liveIcon : null,
+        anonymous ? Math.min(anonVotes(live).length, names.length) : null);
       renderSeat(host, hostMeta);
       renderVote(live, host);
     }
@@ -1528,7 +1587,8 @@
         kind.showPick($('ballot'), mine);
         const closer = host ? 'you close' : 'the host closes';
         $('pick-hint').textContent = mine === null
-          ? kind.prompt + (kind.liveIcon ? '. Everyone sees your pick as you make it.' : '. Nobody sees it until ' + closer + ' voting.')
+          ? kind.prompt + (anon(live) ? '. This vote is anonymous: nobody will see who picked what.'
+            : kind.liveIcon ? '. Everyone sees your pick as you make it.' : '. Nobody sees it until ' + closer + ' voting.')
           : 'Your vote: ' + (kind.label ? kind.label(mine, live.settings || {}) : mine) + '. You can change it until ' + closer + ' voting.';
         return;
       }
@@ -1602,13 +1662,13 @@
           // Someone arrived: catch them up on the round and on this tab's vote.
           if (ch !== channel || !newPresences.some((p) => p.tab !== TAB)) return;
           sendRound();
-          if (round && votes.has(TAB)) sendVote();
+          if (round && (votes.has(TAB) || myBallot)) sendVote();
         })
         .on('broadcast', { event: 'round' }, ({ payload }) => {
           if (ch !== channel || payload.by !== session.admin_id) return; // only the host runs rounds
           round = payload;
           // Voting just closed: send the card this tab picked.
-          if (round.state === 'taken' && votes.has(TAB) && votes.get(TAB).round === round.id) sendVote();
+          if (round.state === 'taken' && sentVote()) sendVote();
           render();
         })
         .on('broadcast', { event: 'closed' }, ({ payload }) => {
@@ -1618,7 +1678,7 @@
         })
         .on('broadcast', { event: 'vote' }, ({ payload }) => {
           if (ch !== channel) return;
-          votes.set(payload.tab, payload);
+          votes.set(payload.ballot || payload.tab, payload);
           render();
         })
         .on('broadcast', { event: 'next' }, ({ payload }) => {
@@ -1650,7 +1710,7 @@
     function closeVoting() {
       round = { ...round, state: 'taken' };
       sendRound();
-      if (votes.has(TAB) && votes.get(TAB).round === round.id) sendVote();
+      if (sentVote()) sendVote();
       saveTimer = setTimeout(saveRound, 3000);
     }
 
@@ -1676,8 +1736,9 @@
       if (!round || round.state !== 'voting' || !isHost()) return;
       const settings = readKindSettings();
       if (incomplete(kindOf(round.kind), settings)) return; // keep the last good question and options
-      const stage = round.settings && round.settings.stage; // the combo's second step keeps its kind
-      round = { ...round, settings: { ...settings, ...(stage ? { stage } : {}) } };
+      const { stage, anonymous } = round.settings || {}; // the combo's second step keeps its kind
+      delete settings.anonymous; // fixed once the round starts
+      round = { ...round, settings: { ...settings, ...(stage ? { stage } : {}), ...(anonymous ? { anonymous } : {}) } };
       sendRound();
       render();
     });
@@ -1777,6 +1838,7 @@
       viewing = false;
       round = null;
       pick = null;
+      myBallot = null;
       votes.clear();
       metas = [];
       $('room').hidden = true;
