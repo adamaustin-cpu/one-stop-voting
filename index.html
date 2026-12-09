@@ -1076,23 +1076,28 @@
 
     const votesLabel = (n) => n + (n === 1 ? ' vote' : ' votes');
 
+    // A planning poker ballot: one card per value.
+    function cardBallot(values) {
+      return (box, choose) => {
+        const cards = el('div');
+        cards.id = 'cards';
+        cards.append(...values.map((v) => {
+          const b = el('button', '', v);
+          b.type = 'button';
+          b.dataset.value = v;
+          b.addEventListener('click', () => choose(v));
+          return b;
+        }));
+        box.replaceChildren(cards);
+      };
+    }
+
     const KINDS = {
       'Planning Poker': {
         settings: [TICKET],
         header: ticketHeader,
         prompt: 'Pick a card',
-        buildBallot(box, choose) {
-          const cards = el('div');
-          cards.id = 'cards';
-          cards.append(...['?', '1', '2', '3', '5', '8', '13', '21', '34', '55', '100'].map((v) => {
-            const b = el('button', '', v);
-            b.type = 'button';
-            b.dataset.value = v;
-            b.addEventListener('click', () => choose(v));
-            return b;
-          }));
-          box.replaceChildren(cards);
-        },
+        buildBallot: cardBallot(['?', '1', '2', '3', '5', '8', '13', '21', '34', '55', '100']),
         showPick(box, value) {
           box.querySelectorAll('button').forEach((b) => {
             b.setAttribute('aria-pressed', String(b.dataset.value === value));
@@ -1309,8 +1314,8 @@
 
       // Two steps in one: first everyone answers "Smaller than a 5?" with a yes/not sure.
       // Once all votes are in, the host's tab moves the room on by itself: to a round of
-      // "Smaller than a 5?" if everyone was sure, otherwise to Planning Poker. The second
-      // round runs as that kind (its name kept in settings.stage) under this title.
+      // Planning Poker with only ?, 1, 2 and 3 if everyone was sure, otherwise to full Planning
+      // Poker. The second round runs as that kind (its name kept in settings.stage) under this title.
       'Smaller Poker': {
         settings: [TICKET],
       },
@@ -1333,6 +1338,11 @@
       },
     };
 
+    // The combo's second step when everyone said it's smaller than a 5: Planning Poker with the small cards only.
+    // Older rounds saved with 'Smaller than a 5?' as their stage still show as that kind.
+    const SMALL = 'Small Poker';
+    const STAGES = { [SMALL]: { ...KINDS['Planning Poker'], buildBallot: cardBallot(['?', '1', '2', '3']) } };
+
     const DEFAULT_KIND = 'Planning Poker';
     const kindOf = (name) => KINDS[name] || KINDS[DEFAULT_KIND];
     const kindName = (r) => (KINDS[r.kind] ? r.kind : DEFAULT_KIND);
@@ -1341,7 +1351,7 @@
     // The kind that runs a live or saved round.
     function kindFor(r) {
       if (r.kind !== COMBO) return kindOf(r.kind);
-      return comboStep(r) ? ASK : KINDS[r.settings.stage];
+      return comboStep(r) ? ASK : STAGES[r.settings.stage] || KINDS[r.settings.stage];
     }
 
     // Session types are meetings. Each one offers the host only the kinds of vote it needs,
@@ -1983,7 +1993,7 @@
       if (rows.some((r) => r.value === '…')) return; // answers still arriving
       const answers = rows.map((r) => r.value).filter((v) => v !== null);
       const sure = answers.length > 0 && answers.every((v) => v === LESS);
-      startRound(COMBO, { ...round.settings, stage: sure ? 'Smaller than a 5?' : 'Planning Poker' });
+      startRound(COMBO, { ...round.settings, stage: sure ? SMALL : 'Planning Poker' });
     }
 
     // The host can fix the ticket URL or a poll's question and options while a vote runs: everyone's vote
