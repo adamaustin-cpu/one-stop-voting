@@ -722,10 +722,12 @@
       const title = document.createElement('strong');
       title.textContent = s.title;
       const host = document.createElement('span');
-      host.textContent = 'Host: ' + (s.admin_id === DEVICE ? 'You' : s.admin_name) + ' · ' + sessionType(s.kind);
+      host.textContent = 'Host: ' + (s.admin_id === DEVICE ? 'You' : s.admin_name);
+      const type = document.createElement('span');
+      type.textContent = sessionType(s.kind);
       const started = document.createElement('span');
       started.textContent = 'Started ' + new Date(s.created_at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
-      info.append(title, host, started);
+      info.append(title, host, type, started);
       li.append(info);
       const b = document.createElement('button');
       b.type = 'button';
