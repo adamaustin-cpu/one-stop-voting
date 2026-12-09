@@ -190,7 +190,7 @@
     .split:has(> #host[hidden]) > .main { max-width: 60rem; margin: 0 auto; }
 
     /* Panels */
-    #idle, #vote, #here, #history {
+    #idle, #last, #vote, #here, #history {
       background: var(--paper);
       border: 1px solid var(--line);
       border-radius: 0.75rem;
@@ -321,6 +321,10 @@
     #rounds-empty { padding: 1.25rem; }
 
     /* Running vote */
+    /* Vote results: one line, sized like a collapsed past vote */
+    #last { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; padding: 0.875rem 1.25rem; }
+    #last h2 { margin: 0; font-size: 0.9375rem; font-weight: 600; }
+    #last-result { font-size: 1.25rem; line-height: 1.3; text-align: right; overflow-wrap: anywhere; }
     #vote { padding: 1.25rem; }
     #vote h2 { margin: 0 0 0.25rem; font-size: 1.375rem; line-height: 1.25; letter-spacing: -0.01em; }
     #vote-header { margin: 0; font-size: 0.875rem; color: var(--muted); }
@@ -369,7 +373,7 @@
     }
 
     /* Quiz questions: the standard answer list for every other kind of vote */
-    #ballot .question, #results .question { margin: 0 0 0.875rem; font-size: 1rem; font-weight: 600; }
+    #ballot .question { margin: 0 0 0.875rem; font-size: 1rem; font-weight: 600; }
     #answers { display: flex; flex-direction: column; gap: 0.625rem; max-width: 36rem; }
     #answers button {
       display: flex;
@@ -408,7 +412,6 @@
     #answers button[aria-checked="true"]::before { background: var(--blue); border-color: var(--blue); box-shadow: inset 0 0 0 4px #fff; }
 
     /* Results once voting closes */
-    #results { margin-top: 1.125rem; }
     #votes-count { margin: 0 0 0.75rem; font-size: 0.875rem; font-weight: 600; color: var(--label); }
     #votes { margin: 0; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: 0.75rem; }
     #votes li { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 3.25rem; padding: 0.5rem 1rem; }
@@ -587,6 +590,10 @@
     </header>
     <div class="split">
       <div class="main">
+        <section id="last" hidden>
+          <h2>Vote results</h2>
+          <b id="last-result"></b>
+        </section>
         <section id="idle" hidden>
           <h2><span>Ready for the next vote</span></h2>
           <p>Pick a kind of vote and start the round.</p>
@@ -598,7 +605,6 @@
             <div id="ballot"></div>
             <p id="pick-hint"></p>
           </div>
-          <div id="results"></div>
         </section>
         <section id="next" hidden>
           <button id="next-vote" type="button">Next vote</button>
@@ -903,7 +909,8 @@
     //   defaultValue              optional: everyone's vote starts as this value
     //   liveIcon(value)           optional: votes are public while voting, and "Here now"
     //                             shows this icon next to each person's current pick
-    //   summary(round)            { title, line } for the collapsed past vote; title may be a node
+    //   summary(round)            { title, outcome, line } for the collapsed past vote; title may be a node.
+    //                             Its outcome's value is also what Vote results shows
     //   details(round)            <li> nodes for the expanded past vote
     // A saved round is { kind, settings, votes: [{ name, value }], created_at }.
     function pokerRank(v) {
@@ -1267,13 +1274,17 @@
     const OLD_COMBO = 'Smaller/Planning Combo'; // its earlier name, still on rounds saved before
     const LESS = 'For sure less than a 5';
 
-    // The combo's first step. Its votes only decide the next step, so they're never shown or saved.
+    // The combo's first step. Its votes decide the next step: its result shows in Vote results, it's never saved.
     const ASK = {
       header: ticketHeader,
       prompt: 'Pick an answer',
       buildBallot: answerBallot(["I'm not sure", LESS]),
       showPick: showAnswer,
       results: () => [el('p', 'hint', 'Checking answers…')],
+      summary(r) {
+        const voted = r.votes.filter((v) => v.value !== null);
+        return { outcome: outcome('', voted.length && voted.every((v) => v.value === LESS) ? LESS : "I'm not sure") };
+      },
     };
 
     const DEFAULT_KIND = 'Planning Poker';
@@ -1661,50 +1672,60 @@
         anonymous ? Math.min(anonVotes(live).length, voterNames().length) : null, watcherNames());
       renderSeat(host, hostMeta);
       renderVote(live, host);
+      renderLast(live);
+    }
+
+    let lastShown = ''; // what Vote results last drew, so it isn't redrawn on every render
+
+    // Vote results: the closed round's result, or, once the next round runs, the round before's.
+    function renderLast(live) {
+      const shown = live && live.state === 'taken' ? { ...live, rows: resultRows(live) } : live && live.last;
+      $('last').hidden = !shown;
+      if (!shown) return;
+      const key = JSON.stringify([shown.id, shown.rows, shown.settings]);
+      if (key === lastShown) return;
+      lastShown = key;
+      const kind = kindFor(shown);
+      // Just the result's value, as on the vote's collapsed card in Past votes.
+      const rows = shown.rows.map((r) => (r.value === '…' ? { ...r, value: null } : r));
+      const { outcome: result } = kind.summary({ kind: shown.kind, settings: shown.settings || {}, votes: rows });
+      $('last-result').textContent = result ? result.querySelector('b').textContent : 'No votes';
+      if (shown.id === live.id && kind.celebrate && celebrated !== live.id && kind.celebrate(shown.rows)) {
+        celebrated = live.id;
+        confetti();
+      }
     }
 
     let ballotKind = null; // kind whose ballot is built in #ballot
     let ballotSettings = ''; // and the settings it was built with
 
+    // The vote section only shows while voting is open. Once it closes, the result shows in Vote results.
     function renderVote(live, host) {
-      $('vote').hidden = !live;
-      if (!live) return;
-      const name = kindName(live);
+      $('vote').hidden = !live || live.state !== 'voting';
+      if ($('vote').hidden) return;
       const kind = kindFor(live);
-      const open = live.state === 'voting';
-      $('vote-title').textContent = open ? name : name + ' · voting closed';
+      $('vote-title').textContent = kindName(live);
       const header = kind.header(live.settings || {});
       $('vote-header').replaceChildren(...(header ? [header] : []));
       $('vote-header').hidden = !header;
-      $('voting').hidden = !open;
-      $('results').hidden = open;
-      $('ballot').hidden = open && watching;
-      if (open && watching) {
+      $('ballot').hidden = watching;
+      if (watching) {
         $('pick-hint').textContent = "You're just watching, so you don't vote this round.";
         return;
       }
-      if (open) {
-        const settings = JSON.stringify(live.settings || {});
-        if (ballotKind !== kind || ballotSettings !== settings) {
-          kind.buildBallot($('ballot'), choose, live.settings || {});
-          ballotKind = kind;
-          ballotSettings = settings;
-        }
-        const mine = pick && pick.round === live.id ? pick.value : null;
-        kind.showPick($('ballot'), mine);
-        const closer = host ? 'you close' : 'the host closes';
-        $('pick-hint').textContent = mine === null
-          ? kind.prompt + (anon(live) ? '. This vote is anonymous: nobody will see who picked what.'
-            : kind.liveIcon ? '. Everyone sees your pick as you make it.' : '. Nobody sees it until ' + closer + ' voting.')
-          : 'Your vote: ' + (kind.label ? kind.label(mine, live.settings || {}) : mine) + '. You can change it until ' + closer + ' voting.';
-        return;
+      const settings = JSON.stringify(live.settings || {});
+      if (ballotKind !== kind || ballotSettings !== settings) {
+        kind.buildBallot($('ballot'), choose, live.settings || {});
+        ballotKind = kind;
+        ballotSettings = settings;
       }
-      const rows = resultRows(live).map((r) => (r.name === me ? { ...r, name: r.name + ' (you)' } : r));
-      $('results').replaceChildren(...kind.results(rows, live.settings || {}));
-      if (kind.celebrate && celebrated !== live.id && kind.celebrate(rows)) {
-        celebrated = live.id;
-        confetti();
-      }
+      const mine = pick && pick.round === live.id ? pick.value : null;
+      kind.showPick($('ballot'), mine);
+      const closer = host ? 'you close' : 'the host closes';
+      $('pick-hint').textContent = mine === null
+        ? kind.prompt + (anon(live) ? '. This vote is anonymous: nobody will see who picked what.'
+          : kind.liveIcon ? '. Everyone sees your pick as you make it.' : '. Nobody sees it until ' + closer + ' voting.')
+        : 'Your vote: ' + (kind.label ? kind.label(mine, live.settings || {}) : mine) + '. You can change it until ' + closer + ' voting.';
     }
 
     let celebrated = null; // round id that already got confetti
@@ -1752,7 +1773,7 @@
     }
 
     function hideRoomSections() {
-      ['next', 'here', 'seat', 'vote', 'host', 'idle'].forEach((id) => { $(id).hidden = true; });
+      ['next', 'here', 'seat', 'vote', 'last', 'host', 'idle'].forEach((id) => { $(id).hidden = true; });
     }
 
     // Each session has its own channel, so presence, rounds and votes stay inside it.
@@ -1848,7 +1869,12 @@
     function startRound(kind, settings) {
       saveRound(); // if the last round wasn't saved yet
       const id = round ? Math.max(Date.now(), round.id + 1) : Date.now();
-      round = { id, state: 'voting', tab: TAB, by: DEVICE, kind, settings };
+      // The round before stays in Vote results while this one runs.
+      const last = round && round.state === 'taken'
+        ? { id: round.id, kind: round.kind, settings: round.settings,
+          rows: resultRows(round).map((r) => (r.value === '…' ? { ...r, value: null } : r)) }
+        : round && round.last;
+      round = { id, state: 'voting', tab: TAB, by: DEVICE, kind, settings, ...(last ? { last } : {}) };
       sendRound();
     }
 
