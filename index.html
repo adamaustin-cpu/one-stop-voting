@@ -1258,12 +1258,13 @@
       // Once all votes are in, the host's tab moves the room on by itself: to a round of
       // "Smaller than a 5?" if everyone was sure, otherwise to Planning Poker. The second
       // round runs as that kind (its name kept in settings.stage) under this title.
-      'Smaller/Planning Combo': {
+      'Smaller Poker': {
         settings: [TICKET],
       },
     };
 
-    const COMBO = 'Smaller/Planning Combo';
+    const COMBO = 'Smaller Poker';
+    const OLD_COMBO = 'Smaller/Planning Combo'; // its earlier name, still on rounds saved before
     const LESS = 'For sure less than a 5';
 
     // The combo's first step. Its votes only decide the next step, so they're never shown or saved.
@@ -1449,7 +1450,7 @@
         $('history').hidden = false;
         return;
       }
-      history = data;
+      history = data.map((r) => (r.kind === OLD_COMBO ? { ...r, kind: COMBO } : r));
       renderHistory();
     }
 
@@ -1649,7 +1650,7 @@
         pick = null;
         sendVote();
       }
-      // In a meeting session anyone can start the next vote, of the kind the host has picked.
+      // In a meeting session anyone can start the next vote, always the meeting's first kind.
       // The host's tab starts it, so the button only shows while the host is here.
       $('next').hidden = host || !meeting() || !hostMeta || !betweenVotes(live);
       $('idle').hidden = !host || Boolean(live);
@@ -1799,7 +1800,13 @@
           if (ch !== channel || !isHost() || !meeting()) return;
           const live = liveRound();
           if ((live && live.tab !== TAB) || payload.from !== (live ? live.id : null) || !betweenVotes(live)) return;
-          startRound($('vote-type').value, readKindSettings());
+          const kind = meeting()[0];
+          const settings = readKindSettings();
+          if ($('vote-type').value !== kind) {
+            $('vote-type').value = kind; // the host's panel shows the kind that's running
+            renderKindSettings();
+          }
+          startRound(kind, settings);
           render();
         })
         .on('broadcast', { event: 'watch' }, ({ payload }) => {
