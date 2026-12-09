@@ -482,10 +482,10 @@
     #host #close-voting, #host #start-round, #host #setup-next { height: 3rem; font-size: 0.9375rem; }
     /* The closed round's result, shown to the host before they set up the next vote */
     #final { display: flex; flex-direction: column; gap: 1rem; }
-    #final .outcome { display: flex; flex-direction: column; gap: 0.375rem; font-size: 0.8125rem; font-weight: 600; color: var(--label); }
-    #final .outcome b { font-size: 2rem; line-height: 1; color: var(--ink); overflow-wrap: anywhere; }
-    #final .outcome.long b { font-size: 1.25rem; line-height: 1.3; }
-    #final-result p { margin: 0.375rem 0 0; font-size: 0.8125rem; color: var(--muted); }
+    #final .outcome, #last .outcome { display: flex; flex-direction: column; gap: 0.375rem; font-size: 0.8125rem; font-weight: 600; color: var(--label); }
+    #final .outcome b, #last .outcome b { font-size: 2rem; line-height: 1; color: var(--ink); overflow-wrap: anywhere; }
+    #final .outcome.long b, #last .outcome.long b { font-size: 1.25rem; line-height: 1.3; }
+    #final-result p, #results p { margin: 0.375rem 0 0; font-size: 0.8125rem; color: var(--muted); }
     .host-settings { display: flex; flex-direction: column; gap: 0.875rem; }
     #tally:not([hidden]) ~ .host-settings { padding-top: 1.25rem; border-top: 1px solid var(--divider); }
     #kind-settings { display: flex; flex-direction: column; gap: 0.875rem; }
@@ -907,7 +907,8 @@
     //   defaultValue              optional: everyone's vote starts as this value
     //   liveIcon(value)           optional: votes are public while voting, and "Here now"
     //                             shows this icon next to each person's current pick
-    //   summary(round)            { title, line } for the collapsed past vote; title may be a node
+    //   summary(round)            { title, outcome, line } for the collapsed past vote; title may be a node.
+    //                             Its outcome and line are also what Vote results shows
     //   details(round)            <li> nodes for the expanded past vote
     // A saved round is { kind, settings, votes: [{ name, value }], created_at }.
     function pokerRank(v) {
@@ -990,24 +991,6 @@
       box.querySelectorAll('button').forEach((b) => {
         b.setAttribute('aria-checked', String(b.dataset.value === value));
       });
-    }
-
-    // Who gave which answer, with an average of the answers when `average` is set.
-    function answerResults(rows, average) {
-      rows = [...rows].sort((a, b) => sureRank(a.value) - sureRank(b.value) || a.name.localeCompare(b.name));
-      const voted = rows.filter((r) => r.value !== null);
-      const count = el('h3', '', 'Votes · ' + voted.length + ' of ' + rows.length +
-        (average ? ' · Average ' + sureAverage(voted.map((r) => r.value)) : ''));
-      count.id = 'votes-count';
-      const list = el('ul');
-      list.id = 'votes';
-      list.append(...rows.map((r) => {
-        const li = el('li');
-        li.append(el('span', 'who', r.name),
-          el('span', r.value === null ? 'none' : 'card answer', r.value === null ? 'No vote' : r.value));
-        return li;
-      }));
-      return [count, list];
     }
 
     function sureRank(v) {
@@ -1120,7 +1103,22 @@
         defaultValue: "I'm not sure",
         buildBallot: answerBallot(ANSWERS),
         showPick: showAnswer,
-        results: (rows) => answerResults(rows, true),
+        results(rows) {
+          rows = [...rows].sort((a, b) => sureRank(a.value) - sureRank(b.value) || a.name.localeCompare(b.name));
+          const voted = rows.filter((r) => r.value !== null);
+          const count = el('h3', '', 'Votes · ' + voted.length + ' of ' + rows.length +
+            ' · Average ' + sureAverage(voted.map((r) => r.value)));
+          count.id = 'votes-count';
+          const list = el('ul');
+          list.id = 'votes';
+          list.append(...rows.map((r) => {
+            const li = el('li');
+            li.append(el('span', 'who', r.name),
+              el('span', r.value === null ? 'none' : 'card answer', r.value === null ? 'No vote' : r.value));
+            return li;
+          }));
+          return [count, list];
+        },
         summary(r) {
           const voted = r.votes.filter((v) => v.value !== null);
           const ticket = r.settings && r.settings.ticket;
@@ -1273,13 +1271,21 @@
     const COMBO = 'Smaller/Planning Combo';
     const LESS = 'For sure less than a 5';
 
-    // The combo's first step. Its votes decide the next step: they're shown in Vote results, never saved.
+    // The combo's first step. Its votes decide the next step: its result shows in Vote results, it's never saved.
     const ASK = {
       header: ticketHeader,
       prompt: 'Pick an answer',
       buildBallot: answerBallot(["I'm not sure", LESS]),
       showPick: showAnswer,
-      results: (rows) => answerResults(rows, false),
+      results: () => [el('p', 'hint', 'Checking answers…')],
+      summary(r) {
+        const voted = r.votes.filter((v) => v.value !== null);
+        const unsure = voted.filter((v) => v.value !== LESS).length;
+        return {
+          outcome: outcome('Result', voted.length && !unsure ? LESS : "I'm not sure"),
+          line: unsure + ' of ' + voted.length + ' not sure',
+        };
+      },
     };
 
     const DEFAULT_KIND = 'Planning Poker';
@@ -1670,22 +1676,24 @@
       renderLast(live);
     }
 
-    let lastShown = ''; // what Vote results last drew, so the cards aren't dealt again on every render
+    let lastShown = ''; // what Vote results last drew, so it isn't redrawn on every render
 
-    // Vote results: the closed round's votes, or, once the next round runs, the round before it.
+    // Vote results: the closed round's result, or, once the next round runs, the round before's.
     function renderLast(live) {
       const shown = live && live.state === 'taken' ? { ...live, rows: resultRows(live) } : live && live.last;
       $('last').hidden = !shown;
       if (!shown) return;
-      const key = JSON.stringify([shown.id, shown.rows, shown.settings, me]);
+      const key = JSON.stringify([shown.id, shown.rows, shown.settings]);
       if (key === lastShown) return;
       lastShown = key;
       const kind = kindFor(shown);
       const header = kind.header(shown.settings || {});
       $('last-title').replaceChildren(header || kindName(shown));
-      const rows = shown.rows.map((r) => (r.name === me ? { ...r, name: r.name + ' (you)' } : r));
-      $('results').replaceChildren(...kind.results(rows, shown.settings || {}));
-      if (shown.id === live.id && kind.celebrate && celebrated !== live.id && kind.celebrate(rows)) {
+      // Just the result, as on the vote's collapsed card in Past votes.
+      const rows = shown.rows.map((r) => (r.value === '…' ? { ...r, value: null } : r));
+      const { outcome: result, line } = kind.summary({ kind: shown.kind, settings: shown.settings || {}, votes: rows });
+      $('results').replaceChildren(result || outcome('Result', 'No votes'), el('p', '', line));
+      if (shown.id === live.id && kind.celebrate && celebrated !== live.id && kind.celebrate(shown.rows)) {
         celebrated = live.id;
         confetti();
       }
@@ -1694,7 +1702,7 @@
     let ballotKind = null; // kind whose ballot is built in #ballot
     let ballotSettings = ''; // and the settings it was built with
 
-    // The vote section only shows while voting is open. Once it closes, the votes show in Vote results.
+    // The vote section only shows while voting is open. Once it closes, the result shows in Vote results.
     function renderVote(live, host) {
       $('vote').hidden = !live || live.state !== 'voting';
       if ($('vote').hidden) return;
