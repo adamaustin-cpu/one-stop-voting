@@ -336,6 +336,7 @@
     #pick-hint { margin: 1rem 0 0; font-size: 0.875rem; color: var(--muted); }
     /* The voting area: a pale blue table the cards and answers sit on. */
     #ballot { margin-top: 1.125rem; padding: 1.375rem 1.125rem 1.125rem; background: var(--table); border: 1px solid var(--table-line); border-radius: 0.875rem; }
+    #ballot button:disabled { pointer-events: none; } /* spectators: no hover lift */
 
     /* Planning poker cards */
     #cards { display: flex; flex-wrap: wrap; gap: 0.875rem; }
@@ -1789,16 +1790,18 @@
       const header = kind.header(live.settings || {});
       $('vote-header').replaceChildren(...(header ? [header] : []));
       $('vote-header').hidden = !header;
-      $('ballot').hidden = watching;
-      if (watching) {
-        $('pick-hint').textContent = "You're just watching, so you don't vote this round.";
-        return;
-      }
       const settings = JSON.stringify(live.settings || {});
       if (ballotKind !== kind || ballotSettings !== settings) {
         kind.buildBallot($('ballot'), choose, live.settings || {});
         ballotKind = kind;
         ballotSettings = settings;
+      }
+      // Spectators see the options too, they just can't pick one.
+      $('ballot').querySelectorAll('button').forEach((b) => { b.disabled = watching; });
+      if (watching) {
+        kind.showPick($('ballot'), null);
+        $('pick-hint').textContent = "You're just watching, so you don't vote this round.";
+        return;
       }
       const mine = pick && pick.round === live.id ? pick.value : null;
       kind.showPick($('ballot'), mine);
