@@ -631,6 +631,8 @@
 
     // Lobby. Sessions live in the `sessions` table so they stay listed after everyone leaves.
     let sessions = []; // newest first
+    // Each site (production, every preview) lists only the sessions started on it.
+    const ORIGIN = location.origin;
 
     function sessionItem(s, joinable) {
       const li = document.createElement('li');
@@ -672,7 +674,7 @@
 
     async function loadSessions() {
       const { data, error } = client
-        ? await client.from('sessions').select('*').order('created_at', { ascending: false })
+        ? await client.from('sessions').select('*').eq('origin', ORIGIN).order('created_at', { ascending: false })
         : { error: true };
       if (error) {
         sessions = [];
@@ -730,7 +732,7 @@
       const button = e.target.querySelector('button');
       button.disabled = true;
       const { data, error } = client
-        ? await client.from('sessions').insert({ title, admin_id: DEVICE, admin_name: name, ...(kind ? { kind } : {}) }).select().single()
+        ? await client.from('sessions').insert({ title, admin_id: DEVICE, admin_name: name, origin: ORIGIN, ...(kind ? { kind } : {}) }).select().single()
         : { error: true };
       button.disabled = false;
       $('create-error').hidden = !error;
@@ -1914,7 +1916,7 @@
     if (client) {
       client.channel('lobby')
         .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'sessions' }, ({ new: s }) => {
-          if (sessions.some((x) => x.id === s.id)) return;
+          if (s.origin !== ORIGIN || sessions.some((x) => x.id === s.id)) return;
           sessions.unshift(s);
           renderSessions();
         })
