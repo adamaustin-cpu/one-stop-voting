@@ -544,7 +544,7 @@
     <form id="new-session" class="card">
       <h2>New voting session</h2>
       <label>Session type
-        <select id="session-type"><option value="">Freestyle</option></select>
+        <select id="session-type"><option>Backlog Refinement</option><option value="">Freestyle</option></select>
       </label>
       <button type="submit">Start session</button>
       <p id="create-error" class="hint" hidden>Couldn't start the session. Try again.</p>
@@ -688,7 +688,7 @@
       return li;
     }
 
-    const sessionType = (kind) => (kind && KINDS[kind] ? kind : 'Freestyle');
+    const sessionType = (kind) => (MEETINGS[kind] ? kind : 'Freestyle');
 
     // A session counts as closed once its host closes it, or 12 hours after it started.
     const MAX_AGE = 12 * 60 * 60 * 1000;
@@ -890,7 +890,6 @@
     //   header(settings)          node shown under the vote title, or null
     //   settings fields can also be lists: { key, label, list: true, min, max } gives the
     //                 host one text box per item and carries [{ id, text }] (blanks left out)
-    //   freestyleOnly             optional: not offered as a session type in the lobby
     //   buildBallot(box, choose, settings)  build the voting UI in `box`; call choose(value) when
     //                             someone votes (choosing the same value again un-votes).
     //                             Rebuilt when the host edits the settings mid-vote.
@@ -1191,7 +1190,6 @@
       // Ad-hoc question with options the host types in, e.g. during a retro. The host
       // can add, edit and remove options while the vote runs. Results show who picked what.
       'Poll': {
-        freestyleOnly: true,
         settings: [
           { key: 'question', label: 'Question', placeholder: 'e.g. What should we try next sprint?' },
           { key: 'options', label: 'Options', list: true, min: 2, max: 10 },
@@ -1288,13 +1286,21 @@
       return comboStep(r) ? ASK : KINDS[r.settings.stage];
     }
 
-    // Host panel: one menu option per kind, and the chosen kind's settings fields.
-    $('vote-type').append(...Object.keys(KINDS).map((k) => el('option', '', k)));
-    // Session type in the lobby: Freestyle, or one kind locked for the whole session.
-    $('session-type').append(...Object.keys(KINDS).filter((k) => !KINDS[k].freestyleOnly).map((k) => el('option', '', k)));
+    // Session types are meetings. Each one offers the host only the kinds of vote it needs,
+    // in this order. Freestyle (any other session) offers every kind.
+    const MEETINGS = {
+      'Backlog Refinement': [COMBO, 'Planning Poker'],
+    };
+    const meeting = () => (session && MEETINGS[session.kind]) || null;
 
-    // The kind a session is locked to, or '' for Freestyle (the host picks each round).
-    const lockedKind = () => (session && KINDS[session.kind] ? session.kind : '');
+    // Host panel: one menu option per kind the session offers, and the chosen kind's settings fields.
+    function fillVoteTypes() {
+      const kinds = meeting() || Object.keys(KINDS);
+      const current = $('vote-type').value;
+      $('vote-type').replaceChildren(...kinds.map((k) => el('option', '', k)));
+      if (kinds.includes(current)) $('vote-type').value = current;
+      renderKindSettings();
+    }
 
     function renderKindSettings() {
       $('kind-settings').replaceChildren(...kindOf($('vote-type').value).settings.map((f) => {
@@ -1488,7 +1494,7 @@
         voting ? 'Round running. Votes stay hidden until you close voting.' :
         round && round.state === 'taken' ? 'Voting closed. Everyone sees the votes until you start a new round.' :
         'No round running.';
-      $('vote-type').disabled = voting || Boolean(lockedKind()); // no switching mid-vote or in a locked session
+      $('vote-type').disabled = voting; // no switching mid-vote
       // Anonymous can't change once a round starts.
       $('kind-settings').querySelectorAll('input[type=checkbox]').forEach((i) => { i.disabled = voting; });
       $('start-round').hidden = voting;
@@ -1643,9 +1649,9 @@
         pick = null;
         sendVote();
       }
-      // In a locked session anyone can start the next vote, since its kind is already known.
+      // In a meeting session anyone can start the next vote, of the kind the host has picked.
       // The host's tab starts it, so the button only shows while the host is here.
-      $('next').hidden = host || !lockedKind() || !hostMeta || !betweenVotes(live);
+      $('next').hidden = host || !meeting() || !hostMeta || !betweenVotes(live);
       $('idle').hidden = !host || Boolean(live);
       nextFrom = live ? live.id : null;
       const open = live && live.state === 'voting';
@@ -1790,10 +1796,10 @@
         .on('broadcast', { event: 'next' }, ({ payload }) => {
           // Someone asked for the next vote. Only the host tab running the rounds answers, and only
           // if nothing changed since they asked (so two quick clicks start one vote, not two).
-          if (ch !== channel || !isHost() || !lockedKind()) return;
+          if (ch !== channel || !isHost() || !meeting()) return;
           const live = liveRound();
           if ((live && live.tab !== TAB) || payload.from !== (live ? live.id : null) || !betweenVotes(live)) return;
-          startRound(lockedKind(), readKindSettings());
+          startRound($('vote-type').value, readKindSettings());
           render();
         })
         .on('broadcast', { event: 'watch' }, ({ payload }) => {
@@ -1925,10 +1931,7 @@
       $('rename').hidden = view || !isHost();
       $('room-title').hidden = false;
       $('title-edit').hidden = true;
-      if (lockedKind()) {
-        $('vote-type').value = lockedKind();
-        renderKindSettings();
-      }
+      fillVoteTypes();
       showMenu(false);
       hideRoomSections();
       $('lobby').hidden = true;
