@@ -187,7 +187,10 @@
     /* Columns: the vote on the left, the host's panel on the right */
     .split { flex: 1; display: flex; align-items: flex-start; gap: 1.5rem; width: 100%; max-width: 77.5rem; margin: 0 auto; padding: 1.75rem 2rem 3rem; }
     .split > .main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1.25rem; }
-    .split:has(> #host[hidden]) > .main { max-width: 60rem; margin: 0 auto; }
+    /* The right column: the session type's instructions above the host panel. Gone when both are hidden. */
+    .side { flex: none; width: 20rem; display: flex; flex-direction: column; gap: 1rem; }
+    .side:has(> #instructions[hidden]):has(> #host[hidden]) { display: none; }
+    .split:has(> .side > #instructions[hidden]):has(> .side > #host[hidden]) > .main { max-width: 60rem; margin: 0 auto; }
 
     /* Panels */
     #idle, #last, #vote, #here, #history {
@@ -465,10 +468,43 @@
     #votes.tiles li:nth-child(4n+4) .card { transform: rotate(2deg); }
     @keyframes deal { from { opacity: 0; transform: translateY(16px) rotateY(90deg); } }
 
+    /* Instructions: a fixed panel for attendees, collapsed by default for the host */
+    #instructions {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 0.75rem;
+      box-shadow: 0 1px 2px rgb(16 24 40 / 0.04);
+    }
+    #instructions summary {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0.875rem 1.25rem;
+      font-size: 0.9375rem;
+      font-weight: 600;
+      list-style: none;
+      cursor: pointer;
+    }
+    #instructions summary::-webkit-details-marker { display: none; }
+    #instructions summary::after {
+      content: '';
+      width: 1.75rem;
+      height: 1.75rem;
+      background: var(--bg) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23475467' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") center no-repeat;
+      border-radius: 50%;
+      transition: transform 0.15s;
+    }
+    #instructions[open] summary { border-bottom: 1px solid var(--divider); }
+    #instructions[open] summary::after { transform: rotate(180deg); }
+    #instructions.pinned summary { cursor: default; pointer-events: none; }
+    #instructions.pinned summary::after { display: none; }
+    #instructions-text { padding: 1rem 1.25rem 1.125rem; font-size: 0.875rem; line-height: 1.5; color: var(--label); }
+    #instructions-text p { margin: 0 0 0.75rem; }
+    #instructions-text ul { margin: 0; padding-left: 1.125rem; }
+    #instructions-text li + li { margin-top: 0.375rem; }
+
     /* Host panel */
     #host {
-      flex: none;
-      width: 20rem;
       display: flex;
       flex-direction: column;
       gap: 1rem;
@@ -511,7 +547,7 @@
     @media (max-width: 48rem) {
       .bar { padding: 0.75rem 1rem; }
       .split { flex-direction: column; align-items: stretch; padding: 1.25rem 1rem 2.5rem; }
-      #host { order: -1; width: auto; }
+      .side { order: -1; width: auto; }
     }
     @media (max-width: 37.5rem) {
       #ballot { padding: 1rem 0.625rem 0.75rem; }
@@ -619,6 +655,11 @@
           <p id="rounds-empty" class="hint" hidden></p>
         </section>
       </div>
+      <div class="side">
+      <details id="instructions" hidden>
+        <summary>Instructions</summary>
+        <div id="instructions-text"></div>
+      </details>
       <aside id="host" hidden>
         <h2>Host</h2>
         <div id="tally" hidden>
@@ -640,6 +681,7 @@
           <button id="start-round" type="button">Start new round of voting</button>
         </div>
       </aside>
+      </div>
     </div>
   </div>
 
@@ -1305,6 +1347,31 @@
     };
     const meeting = () => (session && MEETINGS[session.kind]) || null;
 
+    // Instructions shown in every session of a type. Types without any show no panel.
+    const INSTRUCTIONS = {
+      'Backlog Refinement': `
+        <p>Goal: to refine our backlog's tickets just enough to be 1) confident they'll finish in a single sprint, 2) estimate them, and 3) start working on them.</p>
+        <p>Try asking questions in the following format to help focus our conversations:</p>
+        <ul>
+          <li>"I don't think this will fit in a single sprint because of..."</li>
+          <li>"I don't think we can size this until we know..."</li>
+          <li>"I don't think we can start working on this until we know..."</li>
+        </ul>`,
+    };
+
+    // Attendees always see the instructions; the host sees them collapsed and can open them.
+    function renderInstructions(view) {
+      const text = INSTRUCTIONS[session.kind];
+      const box = $('instructions');
+      box.hidden = view || !text;
+      if (box.hidden) return;
+      $('instructions-text').innerHTML = text;
+      const pinned = !isHost();
+      box.classList.toggle('pinned', pinned);
+      box.open = pinned;
+      box.querySelector('summary').tabIndex = pinned ? -1 : 0;
+    }
+
     // Host panel: one menu option per kind the session offers, and the chosen kind's settings fields.
     function fillVoteTypes() {
       const kinds = meeting() || Object.keys(KINDS);
@@ -1965,6 +2032,7 @@
       $('room-title').hidden = false;
       $('title-edit').hidden = true;
       fillVoteTypes();
+      renderInstructions(view);
       showMenu(false);
       hideRoomSections();
       $('lobby').hidden = true;
