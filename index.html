@@ -327,7 +327,8 @@
 
     /* Running vote */
     /* Vote results: one line, sized like a collapsed past vote */
-    #last { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; padding: 0.875rem 1.25rem; }
+    #last { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 1rem; padding: 0.875rem 1.25rem; }
+    #last-cards { flex-basis: 100%; }
     #last h2 { margin: 0; font-size: 0.9375rem; font-weight: 600; }
     #last-result { font-size: 1.25rem; line-height: 1.3; text-align: right; overflow-wrap: anywhere; }
     #vote { padding: 1.25rem; }
@@ -632,6 +633,7 @@
         <section id="last" hidden>
           <h2>Vote results</h2>
           <b id="last-result"></b>
+          <div id="last-cards" hidden></div>
         </section>
         <section id="idle" hidden>
           <h2><span>Ready for the next vote</span></h2>
@@ -1772,6 +1774,10 @@
       const rows = shown.rows.map((r) => (r.value === '…' ? { ...r, value: null } : r));
       const { outcome: result } = kind.summary({ kind: shown.kind, settings: shown.settings || {}, votes: rows });
       $('last-result').textContent = result ? result.querySelector('b').textContent : 'No votes';
+      // Poker rounds (Planning and Small) also deal everyone's cards out on the table.
+      const dealt = kind.results === KINDS['Planning Poker'].results && !anon(shown);
+      $('last-cards').hidden = !dealt;
+      $('last-cards').replaceChildren(...(dealt ? kind.results(shown.rows) : []));
       if (shown.id === live.id && kind.celebrate && celebrated !== live.id && kind.celebrate(shown.rows)) {
         celebrated = live.id;
         confetti();
