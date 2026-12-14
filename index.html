@@ -1761,7 +1761,7 @@
 
     let lastShown = ''; // what Vote results last drew, so it isn't redrawn on every render
 
-    // Vote results: the closed round's result, or, once the next round runs, the round before's.
+    // Vote results: the closed round's result, or, during the combo's second step, its first step's answer.
     function renderLast(live) {
       const shown = live && live.state === 'taken' ? { ...live, rows: resultRows(live) } : live && live.last;
       $('last').hidden = !shown;
@@ -1959,11 +1959,12 @@
     function startRound(kind, settings) {
       saveRound(); // if the last round wasn't saved yet
       const id = round ? Math.max(Date.now(), round.id + 1) : Date.now();
-      // The round before stays in Vote results while this one runs.
-      const last = round && round.state === 'taken'
+      // A new vote starts with no results showing. Only the combo's second step keeps
+      // its first step's answer in Vote results, since that answer picked the cards.
+      const last = round && round.state === 'taken' && comboStep(round)
         ? { id: round.id, kind: round.kind, settings: round.settings,
           rows: resultRows(round).map((r) => (r.value === '…' ? { ...r, value: null } : r)) }
-        : round && round.last;
+        : null;
       round = { id, state: 'voting', tab: TAB, by: DEVICE, kind, settings, ...(last ? { last } : {}) };
       sendRound();
     }
