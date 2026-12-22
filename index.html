@@ -2037,8 +2037,15 @@
       sendRound();
     }
 
+    // Each new vote starts with an empty ticket URL. The combo's two steps share one ticket.
+    function clearTicket() {
+      const input = $('kind-settings').querySelector('input[data-key="ticket"]');
+      if (input) input.value = '';
+    }
+
     function closeVoting() {
       round = { ...round, state: 'taken' };
+      if (!comboStep(round)) clearTicket();
       sendRound();
       if (sentVote()) sendVote();
       saveTimer = setTimeout(saveRound, 3000);
@@ -2050,6 +2057,7 @@
       const votes = resultRows(round).map((r) => ({ name: r.name, voted: r.value !== null }));
       const { kind, settings } = round;
       round = { ...round, state: 'canceled' };
+      clearTicket();
       sendRound();
       const { error } = await client.from('rounds').insert({ session_id: session.id,
         kind: kind || DEFAULT_KIND, settings: { ...(settings || {}), canceled: true }, votes });
