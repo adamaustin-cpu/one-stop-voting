@@ -334,6 +334,9 @@
     #vote { padding: 1.25rem; }
     #vote h2 { margin: 0 0 0.25rem; font-size: 1.375rem; line-height: 1.25; letter-spacing: -0.01em; }
     #vote-header { margin: 0; font-size: 0.875rem; color: var(--muted); }
+    #ticket-rename { vertical-align: middle; color: var(--muted); }
+    #ticket-rename:hover { color: var(--ink); }
+    #ticket-edit { margin: 0; height: 2rem; width: 20rem; max-width: 100%; }
     #pick-hint { margin: 1rem 0 0; font-size: 0.875rem; color: var(--muted); }
     /* The voting area: a pale blue table the cards and answers sit on. */
     #ballot { margin-top: 1.125rem; padding: 1.375rem 1.125rem 1.125rem; background: var(--table); border: 1px solid var(--table-line); border-radius: 0.875rem; }
@@ -641,7 +644,11 @@
         </section>
         <section id="vote" hidden>
           <h2><span id="vote-title"></span></h2>
-          <p id="vote-header" hidden></p>
+          <p id="vote-header" hidden>
+            <span id="vote-header-text"></span>
+            <button id="ticket-rename" class="link" type="button" hidden></button>
+            <input id="ticket-edit" type="text" placeholder="https://…" aria-label="Ticket URL" hidden>
+          </p>
           <div id="voting">
             <div id="ballot"></div>
             <p id="pick-hint"></p>
@@ -1790,12 +1797,26 @@
     // The vote section only shows while voting is open. Once it closes, the result shows in Vote results.
     function renderVote(live, host) {
       $('vote').hidden = !live || live.state !== 'voting';
+      if (ticketRound && (!live || live.id !== ticketRound)) editTicket(null);
       if ($('vote').hidden) return;
       const kind = kindFor(live);
       $('vote-title').textContent = kindName(live);
       const header = kind.header(live.settings || {});
-      $('vote-header').replaceChildren(...(header ? [header] : []));
-      $('vote-header').hidden = !header;
+      // Everyone can add or fix the ticket link, in case the host forgot.
+      const editable = !host && kindOf(live.kind).settings.includes(TICKET);
+      if (!ticketRound) {
+        $('vote-header-text').replaceChildren(...(header ? [header] : []));
+        const button = $('ticket-rename');
+        button.hidden = !editable;
+        if (live.settings && live.settings.ticket) {
+          button.innerHTML = PENCIL;
+          button.setAttribute('aria-label', 'Edit ticket link');
+        } else {
+          button.textContent = 'Add ticket link';
+          button.removeAttribute('aria-label');
+        }
+      }
+      $('vote-header').hidden = !header && !editable;
       const settings = JSON.stringify(live.settings || {});
       if (ballotKind !== kind || ballotSettings !== settings) {
         kind.buildBallot($('ballot'), choose, live.settings || {});
@@ -1817,6 +1838,44 @@
           : kind.liveIcon ? '. Everyone sees your pick as you make it.' : '. Nobody sees it until ' + closer + ' voting.')
         : 'Your vote: ' + (kind.label ? kind.label(mine, live.settings || {}) : mine) + '. You can change it until ' + closer + ' voting.';
     }
+
+    const PENCIL = $('rename').innerHTML;
+    let ticketRound = null; // round id whose ticket link this tab is editing
+
+    // Anyone but the host fixes the ticket link in place: Enter or leaving the field sends it
+    // to the host, who updates the round for everyone. Escape cancels.
+    function editTicket(id) {
+      ticketRound = id;
+      $('vote-header-text').hidden = Boolean(id);
+      $('ticket-rename').hidden = Boolean(id);
+      $('ticket-edit').hidden = !id;
+    }
+
+    $('ticket-rename').addEventListener('click', () => {
+      const input = $('ticket-edit');
+      input.value = (round && round.settings && round.settings.ticket) || '';
+      editTicket(round.id);
+      input.focus();
+      input.select();
+    });
+
+    $('ticket-edit').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') e.target.blur();
+      if (e.key === 'Escape') {
+        e.target.value = (round && round.settings && round.settings.ticket) || '';
+        e.target.blur();
+      }
+    });
+
+    $('ticket-edit').addEventListener('blur', (e) => {
+      const id = ticketRound;
+      if (!id) return;
+      const ticket = e.target.value.trim();
+      const current = (round && round.settings && round.settings.ticket) || '';
+      if (round && round.id === id && ticket !== current) send('ticket', { round: id, ticket });
+      editTicket(null);
+      render();
+    });
 
     let celebrated = null; // round id that already got confetti
 
@@ -1919,6 +1978,15 @@
           }
           startRound(kind, settings);
           render();
+        })
+        .on('broadcast', { event: 'ticket' }, ({ payload }) => {
+          // Someone fixed the ticket link: the host tab running the vote puts it in its settings,
+          // which updates the round for everyone and saves it with the vote.
+          if (ch !== channel || !isHost() || !round || round.tab !== TAB || round.state !== 'voting' || payload.round !== round.id) return;
+          const input = $('kind-settings').querySelector('input[data-key="ticket"]');
+          if (!input) return;
+          input.value = String(payload.ticket || '').trim();
+          $('kind-settings').dispatchEvent(new Event('change'));
         })
         .on('broadcast', { event: 'watch' }, ({ payload }) => {
           if (ch !== channel) return;
