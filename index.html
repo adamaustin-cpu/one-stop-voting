@@ -1565,6 +1565,7 @@
       saveTimer = null;
       if (!round || round.state !== 'taken' || saved === round.id || !isHost() || comboStep(round)) return;
       saved = round.id;
+      keepRound();
       const ch = channel;
       const rows = resultRows(round);
       // Anonymous rounds save only the votes themselves, sorted so their order says nothing.
@@ -1652,6 +1653,34 @@
 
     function sendRound() {
       if (round && isHost()) send('round', round);
+      keepRound();
+    }
+
+    // The host's tab keeps its round in sessionStorage, so a refresh picks the vote back up.
+    // Everyone else still holds their own vote and sends it again when the host is back.
+    const keptKey = () => 'osv-round:' + session.id;
+
+    function keepRound() {
+      if (!isHost()) return;
+      try { sessionStorage.setItem(keptKey(), JSON.stringify({ round, saved, pick, myBallot })); } catch (e) { /* lost on refresh */ }
+    }
+
+    function restoreRound() {
+      let kept = null;
+      try { kept = JSON.parse(sessionStorage.getItem(keptKey())); } catch (e) { /* nothing kept */ }
+      if (round || !kept || !kept.round) return;
+      ({ saved, pick, myBallot } = kept);
+      round = { ...kept.round, tab: TAB }; // this tab runs it now
+      // Put the running vote back in the host panel, so its settings can still be fixed mid-vote.
+      if (![...$('vote-type').options].some((o) => o.value === round.kind)) return;
+      $('vote-type').value = round.kind;
+      renderKindSettings();
+      if (round.state !== 'voting') return;
+      $('kind-settings').querySelectorAll('input[data-key]').forEach((i) => {
+        const v = (round.settings || {})[i.dataset.key];
+        if (i.type === 'checkbox') i.checked = Boolean(v);
+        else if (typeof v === 'string') i.value = v;
+      });
     }
 
     function sendVote() {
@@ -1662,12 +1691,14 @@
         const msg = { ballot: myBallot.id, round: round.id, voted: mine !== null, value: round.state === 'taken' ? mine : null };
         votes.set(msg.ballot, msg);
         send('vote', msg);
+        keepRound();
         return;
       }
       const msg = { tab: TAB, name: me, round: round.id, voted: mine !== null,
         value: round.state === 'taken' || kindFor(round).liveIcon ? mine : null };
       votes.set(TAB, msg);
       send('vote', msg);
+      keepRound();
     }
 
     function presentNames() {
@@ -1997,6 +2028,11 @@
           if (status === 'SUBSCRIBED') {
             ch.track({ name: me, tab: TAB, id: DEVICE });
             if (watching) sendWatching();
+            if (isHost()) {
+              restoreRound();
+              sendRound();
+              if (pick || myBallot) sendVote(); // the host's own vote, if they cast one
+            }
           }
           else hideRoomSections(); // don't show anything that might be wrong
         });
@@ -2184,6 +2220,7 @@
       if (!session) return;
       if (!fromUrl && location.hash) window.history.pushState(null, '', LOBBY_URL);
       await saveRound(); // if the last round wasn't saved yet
+      try { sessionStorage.removeItem(keptKey()); } catch (e) { /* nothing kept */ }
       const ch = channel;
       channel = null;
       if (ch) client.removeChannel(ch);
