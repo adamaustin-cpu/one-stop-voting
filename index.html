@@ -1752,7 +1752,7 @@
         pick = null;
         sendVote();
       }
-      // In a meeting session anyone can start the next vote, always the meeting's first kind.
+      // In a meeting session anyone can start the next vote, of the kind the host has picked.
       // The host's tab starts it, so the button only shows while the host is here.
       $('next').hidden = host || !meeting() || !hostMeta || !betweenVotes(live);
       $('idle').hidden = !host || Boolean(live);
@@ -1970,13 +1970,8 @@
           if (ch !== channel || !isHost() || !meeting()) return;
           const live = liveRound();
           if ((live && live.tab !== TAB) || payload.from !== (live ? live.id : null) || !betweenVotes(live)) return;
-          const kind = meeting()[0];
-          const settings = readKindSettings();
-          if ($('vote-type').value !== kind) {
-            $('vote-type').value = kind; // the host's panel shows the kind that's running
-            renderKindSettings();
-          }
-          startRound(kind, settings);
+          // The next vote is the kind the host has picked, which stays as the last vote's kind.
+          startRound($('vote-type').value, readKindSettings());
           render();
         })
         .on('broadcast', { event: 'ticket' }, ({ payload }) => {
